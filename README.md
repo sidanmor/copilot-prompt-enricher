@@ -7,6 +7,66 @@ Your original request stays intact. An isolated Copilot model call adds a cleare
 more detailed, structured prompt as **advisory context**, not replacement
 instructions or permission to do extra work.
 
+## See it in action
+
+Open `/enricher ui` to compare your original prompt with the improved advisory
+context, switch between sessions, and copy either version.
+
+![Prompt Enricher canvas showing the original login-bug planning request on the left and the expanded prompt on the right, with the instruction not to change code preserved.](docs/images/prompt-enricher-original-and-improved.png)
+
+*The actual canvas UI, populated with illustrative demo prompts only. Examples
+below show the intended style; AI-generated wording and timing vary.*
+
+## Prompt examples
+
+### Explain code without changing it
+
+**You write:**
+
+```text
+Explain this function. Do not edit any files.
+```
+
+**Example improved prompt:**
+
+```text
+Explain the function provided in this conversation without editing any files.
+Describe its purpose, inputs, return value, and important branches or edge cases.
+Use the existing code context; if the function is not available, ask me to
+identify it. Keep the response focused on explanation, not implementation.
+```
+
+The explanation becomes more specific while preserving the no-edit restriction.
+The editor does not invent the function's contents.
+
+### Plan a bug fix before implementation
+
+**You write:**
+
+```text
+Help me plan a fix for the login bug. Don't change code yet.
+```
+
+**Example improved prompt:**
+
+```text
+Help me plan a fix for the login bug described in this conversation.
+Do not change code yet.
+
+Use the existing context to identify the observed behavior, expected behavior,
+and relevant login flow. Distinguish confirmed facts from hypotheses;
+do not assume a root cause.
+
+Outline a focused investigation, the proposed fix once the cause is established,
+and tests that would demonstrate the bug is resolved without breaking existing
+login behavior. Ask only for essential missing details that cannot be found in
+the conversation or available code.
+```
+
+This adds a useful structure without turning a planning request into permission
+to implement. In both examples, Copilot still receives your original message
+alongside the advisory enrichment.
+
 ## Requirements and supported surfaces
 
 - A GitHub Copilot app/runtime supporting SDK extensions, prompt-submission hooks,
