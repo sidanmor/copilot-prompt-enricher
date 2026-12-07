@@ -18,7 +18,8 @@ test("runtime discovery supports native Windows and Unix CLI installations", asy
     await writeFile(windows, "test executable");
     await writeFile(unix, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     assert.equal(await resolveCopilotPath({ PATH: directory }, "win32"), windows);
-    assert.equal(await resolveCopilotPath({ PATH: relative(process.cwd(), directory) }, "linux"), unix);
+    const expected = process.platform === "win32" ? windows : unix;
+    assert.equal(await resolveCopilotPath({ PATH: relative(process.cwd(), directory) }), expected);
 });
 
 test("Windows npm installation uses its JavaScript loader instead of the .cmd wrapper", async (t) => {
