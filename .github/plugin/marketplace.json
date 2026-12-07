@@ -1,0 +1,16 @@
+{
+  "name": "sidanmor-prompt-enricher",
+  "owner": { "name": "sidanmor" },
+  "metadata": {
+    "description": "Prompt Enricher for the GitHub Copilot app.",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "prompt-enricher",
+      "description": "Automatic AI prompt improvement with a local original/enriched comparison canvas.",
+      "version": "1.0.0",
+      "source": "./"
+    }
+  ]
+}

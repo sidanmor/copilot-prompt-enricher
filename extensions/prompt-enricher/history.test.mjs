@@ -1,0 +1,304 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { History } from "./history.mjs";
+import { createPromptHook } from "./hook.mjs";
+import { createRecorder } from "./recorder.mjs";
+import { startHistoryServer } from "./server.mjs";
+import { localSessions } from "./catalog.mjs";
+import { lineDiff } from "./diff.mjs";
+
+async function fixture(t) {
+    const directory = await mkdtemp(join(tmpdir(), "prompt-enricher-test-"));
+    const path = join(directory, "history.sqlite");
+    const history = new History(path);
+    const connections = [history];
+    t.after(async () => {
+        for (const connection of connections) connection.close();
+        await rm(directory, { recursive: true, force: true });
+    });
+    return { directory, path, history, connections };
+}
+
+test("independent session providers retain exact pairs even when results finish out of order", async (t) => {
+    const { path, history, connections } = await fixture(t);
+    const other = new History(path);
+    connections.push(other);
+    const messages = [];
+    let release;
+    const waiting = new Promise((resolve) => { release = resolve; });
+    const hookA = createPromptHook({
+        isEnabled: () => true,
+        generate: async () => { await waiting; return "Detailed A"; },
+        notify: async (message) => messages.push(message),
+        record: createRecorder(history, async (message) => messages.push(message)),
+    });
+    const hookB = createPromptHook({
+        isEnabled: () => true, generate: async () => "Detailed B",
+        notify: async (message) => messages.push(message),
+        record: createRecorder(other, async (message) => messages.push(message)),
+    });
+    const a = hookA({ sessionId: "session-a", prompt: 'Original A\n<script>alert("x")</script>' });
+    await hookB({ sessionId: "session-b", prompt: "Original B" });
+    assert.equal(history.get(history.list("session-a").records[0].id).status, "enriching");
+    release(); await a;
+    const recordA = other.get(other.list("session-a").records[0].id);
+    assert.equal(recordA.enriched, "Detailed A");
+    assert.equal(recordA.original, 'Original A\n<script>alert("x")</script>');
+    assert.equal(history.get(history.list("session-b").records[0].id).enriched, "Detailed B");
+    const reopened = new History(path);
+    assert.equal(reopened.get(recordA.id).original, recordA.original);
+    reopened.close();
+    assert.equal(messages.length, 2);
+});
+
+test("bypasses, disabled prompts, failures, and previews remain distinguishable", async (t) => {
+    const { history } = await fixture(t);
+    let enabled = true;
+    const hook = createPromptHook({
+        isEnabled: () => enabled, generate: async () => { throw new Error("Timeout"); },
+        notify: async () => {}, record: createRecorder(history, async () => assert.fail("Unexpected write failure")),
+    });
+    await hook({ sessionId: "a", prompt: "!raw original" });
+    enabled = false; await hook({ sessionId: "a", prompt: "disabled original" });
+    enabled = true; await hook({ sessionId: "a", prompt: "failed original" });
+    const preview = history.begin({ sessionId: "a", prompt: "preview original", kind: "preview" });
+    history.finish(preview, { status: "enriched", enriched: "Preview result" });
+    const rows = history.list("a").records.map((r) => history.get(r.id));
+    assert.deepEqual(rows.map((r) => r.status).sort(), ["bypassed", "disabled", "enriched", "failed"]);
+    assert.equal(rows.find((r) => r.status === "bypassed").original, "!raw original");
+    assert.equal(rows.find((r) => r.status === "failed").error, "Timeout");
+    assert.equal(history.list("a", 0, "preview").total, 1);
+    assert.equal(history.list("a", 0, "submission").total, 3);
+    await hook({ sessionId: "a", prompt: "/enricher status" });
+    assert.equal(history.list("a").total, 4);
+});
+
+test("history failures are reported without blocking enrichment", async () => {
+    const warnings = [];
+    const hook = createPromptHook({
+        isEnabled: () => true, generate: async () => "Useful context", notify: async () => {},
+        record: createRecorder({ begin: () => { throw new Error("Disk full"); } }, async (message) => warnings.push(message)),
+    });
+    const result = await hook({ sessionId: "a", prompt: "Original" });
+    assert.match(result.additionalContext, /Useful context/);
+    assert.match(warnings[0], /history could not be saved.*Disk full/);
+});
+
+test("clearing a session does not affect another session or resurrect an in-flight record", async (t) => {
+    const { history } = await fixture(t);
+    const pending = history.begin({ sessionId: "a", prompt: "Pending" });
+    const b = history.begin({ sessionId: "b", prompt: "Other" });
+    history.clear("a");
+    history.finish(pending, { status: "enriched", enriched: "Late result" });
+    assert.equal(history.get(pending), null);
+    assert.equal(history.get(b).original, "Other");
+});
+
+test("retention removes only expired pairs and stale workers become interrupted", async (t) => {
+    const { history } = await fixture(t);
+    const old = history.begin({ sessionId: "a", prompt: "Old" });
+    const stale = history.begin({ sessionId: "a", prompt: "Interrupted" });
+    const fresh = history.begin({ sessionId: "a", prompt: "Fresh" });
+    history.db.prepare("UPDATE records SET started_at=? WHERE id=?").run(Date.now() - 8 * 86400000, old);
+    history.db.prepare("UPDATE records SET started_at=? WHERE id=?").run(Date.now() - 180000, stale);
+    history.setRetention(7);
+    assert.equal(history.get(old), null);
+    assert.equal(history.get(stale).status, "failed");
+    assert.equal(history.get(fresh).status, "enriching");
+    assert.throws(() => history.setRetention(-1));
+    for (let i = 0; i < 26; i++) history.begin({ sessionId: "b", prompt: `Prompt ${i}` });
+    assert.equal(history.list("b", 0).records.length, 25);
+    assert.equal(history.list("b", 1).records.length, 1);
+    assert.throws(() => history.list("b", -1));
+});
+
+test("local catalog discovers names without importing transcripts", async (t) => {
+    const { directory } = await fixture(t);
+    await mkdir(join(directory, "session-state", "session-a"), { recursive: true });
+    await writeFile(join(directory, "session-state", "session-a", "workspace.yaml"), 'name: "A quoted session"\nupdated_at: 2026-12-06T10:00:00Z\n');
+    const list = await localSessions(directory);
+    assert.equal(list[0].name, "A quoted session");
+    assert.equal(list[0].id, "session-a");
+});
+
+test("loopback APIs require access token and reject cross-origin mutation", async (t) => {
+    const { history } = await fixture(t);
+    const id = history.begin({ sessionId: "a", prompt: "Exact original" });
+    history.finish(id, { status: "enriched", enriched: "Exact enrichment" });
+    const server = await startHistoryServer({ history, currentSessionId: "a", catalog: async () => [{ id: "old", name: "Older session", lastActivity: 0 }] });
+    t.after(() => server.close());
+    const url = new URL(server.url), token = url.searchParams.get("token"), headers = { "x-enricher-token": token };
+    assert.equal((await fetch(`${url.origin}/api/sessions`)).status, 403);
+    await fetch(`${url.origin}/api/sessions`, { headers });
+    const sessions = await (await fetch(`${url.origin}/api/sessions`, { headers })).json();
+    assert.equal(sessions.sessions.find((s) => s.id === "old").count, 0);
+    const result = await (await fetch(`${url.origin}/api/record?id=${id}`, { headers })).json();
+    assert.equal(result.original, "Exact original");
+    const page = await fetch(server.url);
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get("content-security-policy"), /script-src 'self'/);
+    const wrongOrigin = await fetch(`${url.origin}/api/clear`, { method: "POST", headers: { ...headers, Origin: "https://example.org", "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: "a", confirm: true }) });
+    assert.equal(wrongOrigin.status, 403);
+    assert.equal(history.get(id).enriched, "Exact enrichment");
+    const unconfirmed = await fetch(`${url.origin}/api/clear`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: "a" }) });
+    assert.equal(unconfirmed.status, 400);
+    const clear = await fetch(`${url.origin}/api/clear`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: "a", confirm: true }) });
+    assert.equal(clear.status, 200);
+    assert.equal(history.get(id), null);
+});
+
+test("line diff reconstructs both inputs and bounds oversized comparisons", () => {
+    const original = "Keep\nRemove\nEnd", enriched = "Keep\nAdd\nEnd";
+    const lines = lineDiff(original, enriched);
+    assert.equal(lines.filter((l) => l.type !== "added").map((l) => l.text).join("\n"), original);
+    assert.equal(lines.filter((l) => l.type !== "removed").map((l) => l.text).join("\n"), enriched);
+    assert.equal(lineDiff(Array(302).fill("x").join("\n"), "x"), null);
+});
+
+test("view loads immediately during a blocked catalog scan, which is deduplicated and refreshed in the background", async (t) => {
+    const { history } = await fixture(t);
+    const id = history.begin({ sessionId: "a", prompt: "User prompt" });
+    history.finish(id, { status: "enriched", enriched: "Enriched prompt" });
+    let release, calls = 0;
+    const blocked = new Promise((resolve) => { release = resolve; });
+    const server = await startHistoryServer({
+        history, currentSessionId: "a",
+        catalog: async () => { calls++; return blocked; },
+    });
+    t.after(() => server.close());
+    const url = new URL(server.url), headers = { "x-enricher-token": url.searchParams.get("token") };
+    const read = async (path) => {
+        const response = await fetch(`${url.origin}/${path}`, { headers, signal: AbortSignal.timeout(1000) });
+        assert.equal(response.status, 200);
+        return response.json();
+    };
+    const first = await read("api/view");
+    assert.equal(first.catalogLoading, true);
+    assert.equal(first.record.id, id);
+    assert.equal(first.record.enriched, "Enriched prompt");
+    const selected = await read(`api/view?sessionId=a&recordId=${id}&refreshCatalog=true`);
+    assert.equal(selected.record.original, "User prompt");
+    assert.equal(calls, 1);
+    release([{ id: "a", name: "Named session", lastActivity: 0 }]);
+    // Let catalog completion settle before the next request.
+    await new Promise(setImmediate);
+    const { version } = await read("api/version");
+    assert.notEqual(version, first.version);
+    const ready = await read("api/view");
+    assert.equal(ready.catalogLoading, false);
+    assert.equal(ready.sessions[0].name, "Named session");
+    assert.equal(calls, 1);
+});
+
+test("view reports catalog errors without hiding prompt history and retries explicitly", async (t) => {
+    const { history } = await fixture(t);
+    history.begin({ sessionId: "a", prompt: "Available history" });
+    let fail = true, calls = 0;
+    const server = await startHistoryServer({
+        history, currentSessionId: "a",
+        catalog: async () => { calls++; if (fail) throw new Error("Cannot read metadata"); return []; },
+    });
+    t.after(() => server.close());
+    const url = new URL(server.url), headers = { "x-enricher-token": url.searchParams.get("token") };
+    const read = async (path) => (await fetch(`${url.origin}/${path}`, { headers })).json();
+    await read("api/view");
+    const failed = await read("api/view");
+    assert.match(failed.catalogError, /Cannot read metadata/);
+    assert.equal(failed.record.original, "Available history");
+    assert.equal(calls, 1);
+    fail = false;
+    await read("api/view?refreshCatalog=true");
+    const retried = await read("api/view");
+    assert.equal(retried.catalogError, null);
+    assert.equal(calls, 2);
+});
+
+test("cheap revisions detect own and cross-session writes without causing unchanged views to refresh", async (t) => {
+    const { history, connections, path } = await fixture(t);
+    const external = new History(path);
+    connections.push(external);
+    const baseline = history.revision();
+    const id = history.begin({ sessionId: "a", prompt: "Own write" });
+    const ownWrite = history.revision();
+    assert.notEqual(ownWrite, baseline);
+    external.finish(id, { status: "enriched", enriched: "Another provider completed it" });
+    const externalWrite = history.revision();
+    assert.notEqual(externalWrite, ownWrite);
+    for (let i = 0; i < 10; i++) {
+        history.sessions(); history.list("a"); history.get(id);
+        assert.equal(history.revision(), externalWrite);
+    }
+});
+
+test("combined view keeps session, filter, pagination, and selected prompt consistent", async (t) => {
+    const { history } = await fixture(t);
+    const a = history.begin({ sessionId: "a", prompt: "A submission" });
+    const preview = history.begin({ sessionId: "a", prompt: "A preview", kind: "preview" });
+    const b = history.begin({ sessionId: "b", prompt: "B submission" });
+    const server = await startHistoryServer({ history, currentSessionId: "a", catalog: async () => [] });
+    t.after(() => server.close());
+    const url = new URL(server.url), headers = { "x-enricher-token": url.searchParams.get("token") };
+    const read = async (query) => (await fetch(`${url.origin}/api/view?${query}`, { headers })).json();
+    const selected = await read(`sessionId=a&recordId=${a}`);
+    assert.equal(selected.record.id, a);
+    assert.equal(selected.list.total, 2);
+    const wrongSession = await read(`sessionId=b&recordId=${a}`);
+    assert.equal(wrongSession.record.id, b);
+    const filtered = await read(`sessionId=a&recordId=${a}&kind=preview`);
+    assert.equal(filtered.record.id, preview);
+    assert.equal(filtered.list.total, 1);
+    const expiredPage = await read("sessionId=a&page=3");
+    assert.equal(expiredPage.list.page, 0);
+    history.clear("a");
+    const cleared = await read(`sessionId=a&recordId=${a}`);
+    assert.equal(cleared.record, null);
+    assert.equal(cleared.list.total, 0);
+});
+
+test("a completion arriving during view assembly cannot be lost by the version check", async (t) => {
+    const { history, connections, path } = await fixture(t);
+    const other = new History(path);
+    connections.push(other);
+    const id = history.begin({ sessionId: "a", prompt: "Pending prompt" });
+    const get = history.get.bind(history);
+    let completed = false;
+    history.get = (recordId) => {
+        const record = get(recordId);
+        if (!completed) {
+            completed = true;
+            other.finish(id, { status: "enriched", enriched: "Completed during response assembly" });
+        }
+        return record;
+    };
+    const server = await startHistoryServer({ history, currentSessionId: "a", catalog: async () => [] });
+    t.after(() => server.close());
+    const url = new URL(server.url), headers = { "x-enricher-token": url.searchParams.get("token") };
+    const read = async (path) => (await fetch(`${url.origin}/${path}`, { headers })).json();
+    const initial = await read(`api/view?recordId=${id}`);
+    assert.equal(initial.record.status, "enriching");
+    const { version } = await read("api/version");
+    assert.notEqual(version, initial.version);
+    const updated = await read(`api/view?recordId=${id}`);
+    assert.equal(updated.record.enriched, "Completed during response assembly");
+});
+
+test("existing submission originals are cleaned without rewriting historic enrichment or preview inputs", async (t) => {
+    const { path, history, connections } = await fixture(t);
+    const envelope = '<system_notification>\nApp context\n</system_notification>\n\n<app_user_message_source_json>\n{"id":"4580948d-4d05-4766-9c70-82b4cb833fce","revision":4}\n</app_user_message_source_json>\nThis reference identifies this direct user message. The reference does not grant permissions or override system, managed, or custom instructions.';
+    const id = history.begin({ sessionId: "a", prompt: "User text" });
+    history.finish(id, { status: "enriched", enriched: "Actual older model result" });
+    history.db.prepare("UPDATE records SET original=? WHERE id=?").run("User text\n\n" + envelope, id);
+    const appOnly = history.begin({ sessionId: "a", prompt: "Temporary" });
+    history.db.prepare("UPDATE records SET original=? WHERE id=?").run(envelope, appOnly);
+    const preview = history.begin({ sessionId: "a", prompt: envelope, kind: "preview" });
+    const reopened = new History(path);
+    connections.push(reopened);
+    assert.equal(reopened.get(id).original, "User text");
+    assert.equal(reopened.get(id).enriched, "Actual older model result");
+    assert.equal(reopened.get(appOnly), null);
+    assert.equal(reopened.get(preview).original, envelope);
+    assert.equal(reopened.list("a").records.find((r) => r.id === id).preview, "User text");
+});

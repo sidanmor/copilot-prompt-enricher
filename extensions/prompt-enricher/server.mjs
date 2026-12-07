@@ -1,0 +1,135 @@
+import { createServer } from "node:http";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
+
+export async function startHistoryServer({ history, currentSessionId, catalog }) {
+    const token = randomBytes(32).toString("hex");
+    const assets = new Map(await Promise.all([
+        ["", "ui.html", "text/html; charset=utf-8"],
+        ["ui.js", "ui.js", "text/javascript; charset=utf-8"],
+        ["ui.css", "ui.css", "text/css; charset=utf-8"],
+        ["diff.mjs", "diff.mjs", "text/javascript; charset=utf-8"],
+    ].map(async ([route, file, type]) => [route, { type, body: await readFile(new URL(file, import.meta.url)) }])));
+    let cachedCatalog = [];
+    let catalogTime = 0;
+    let catalogPending;
+    let catalogError = null;
+    let catalogRevision = 0;
+    function refreshCatalog(force = false) {
+        if (catalogPending || (!force && Date.now() - catalogTime < 30000)) return;
+        // Discovery never blocks prompt selection or the first history response.
+        catalogPending = Promise.resolve().then(catalog).then((sessions) => {
+            cachedCatalog = sessions;
+            catalogError = null;
+        }, (error) => {
+            catalogError = `Session names could not be refreshed: ${error.message}`;
+        }).finally(() => {
+            catalogTime = Date.now();
+            catalogRevision++;
+            catalogPending = null;
+        });
+    }
+    const revision = () => `${history.revision()}:${catalogRevision}`;
+    function sessionSnapshot(forceCatalog = false) {
+        refreshCatalog(forceCatalog);
+        const merged = new Map(cachedCatalog.map((item) => [item.id, { ...item, count: 0, enrichedCount: 0 }]));
+        for (const item of history.sessions()) merged.set(item.id, { ...merged.get(item.id), name: merged.get(item.id)?.name || item.id, ...item });
+        if (!merged.has(currentSessionId)) merged.set(currentSessionId, { id: currentSessionId, name: "Current session", count: 0, enrichedCount: 0, lastActivity: 0 });
+        return {
+            currentSessionId, retentionDays: history.retention(),
+            sessions: [...merged.values()].sort((a, b) => b.lastActivity - a.lastActivity),
+            catalogLoading: !!catalogPending, catalogError,
+        };
+    }
+    let origin;
+    const server = createServer(async (req, res) => {
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Referrer-Policy", "no-referrer");
+        res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'");
+        const json = (status, value) => {
+            res.writeHead(status, { "Content-Type": "application/json" });
+            res.end(JSON.stringify(value));
+        };
+        try {
+            if (req.headers.host !== new URL(origin).host) return json(403, { error: "Invalid host." });
+            if (req.headers.origin && req.headers.origin !== origin) return json(403, { error: "Invalid origin." });
+            const url = new URL(req.url, origin);
+            const route = url.pathname.slice(1);
+            if (req.method === "GET" && route === "favicon.ico") {
+                res.writeHead(204);
+                return res.end();
+            }
+            if (req.method === "GET" && assets.has(route) && route !== "") {
+                const asset = assets.get(route);
+                res.writeHead(200, { "Content-Type": asset.type });
+                return res.end(asset.body);
+            }
+            const supplied = req.headers["x-enricher-token"] || url.searchParams.get("token") || "";
+            if (typeof supplied !== "string" || !/^[0-9a-f]{64}$/.test(supplied) ||
+                !timingSafeEqual(Buffer.from(supplied), Buffer.from(token))) return json(403, { error: "Invalid access token." });
+            if (req.method === "GET" && route === "") {
+                const asset = assets.get("");
+                res.writeHead(200, { "Content-Type": asset.type });
+                return res.end(asset.body);
+            }
+            if (req.method === "GET" && route === "api/sessions") {
+                return json(200, sessionSnapshot());
+            }
+            if (req.method === "GET" && route === "api/version") {
+                refreshCatalog();
+                return json(200, { version: revision() });
+            }
+            if (req.method === "GET" && route === "api/view") {
+                // A concurrent write during assembly must remain visible to the next version check.
+                const version = revision();
+                const snapshot = sessionSnapshot(url.searchParams.get("refreshCatalog") === "true");
+                const sessionId = url.searchParams.get("sessionId") || currentSessionId;
+                const kind = url.searchParams.get("kind") || "all";
+                let list = history.list(sessionId, Number(url.searchParams.get("page") || 0), kind);
+                if (list.page > 0 && !list.records.length) {
+                    list = history.list(sessionId, Math.max(0, Math.ceil(list.total / list.pageSize) - 1), kind);
+                }
+                const recordId = url.searchParams.get("recordId");
+                let record = recordId ? history.get(recordId) : null;
+                if (!record || record.sessionId !== sessionId || (kind !== "all" && record.kind !== kind)) {
+                    record = list.records[0] ? history.get(list.records[0].id) : null;
+                }
+                return json(200, { ...snapshot, sessionId, list, record, version });
+            }
+            if (req.method === "GET" && route === "api/records") {
+                return json(200, history.list(url.searchParams.get("sessionId"), Number(url.searchParams.get("page") || 0), url.searchParams.get("kind") || "all"));
+            }
+            if (req.method === "GET" && route === "api/record") return json(200, history.get(url.searchParams.get("id")));
+            if (req.method === "POST" && ["api/clear", "api/retention"].includes(route)) {
+                if (req.headers["content-type"] !== "application/json") return json(415, { error: "JSON body required." });
+                let body = "";
+                for await (const chunk of req) {
+                    body += chunk;
+                    if (body.length > 4096) return json(413, { error: "Request too large." });
+                }
+                const input = JSON.parse(body);
+                if (route === "api/clear") {
+                    if (input.confirm !== true) return json(400, { error: "Confirmation required." });
+                    history.clear(input.sessionId);
+                } else history.setRetention(input.days);
+                return json(200, { updated: true });
+            }
+            return json(404, { error: "Not found." });
+        } catch (error) {
+            json(500, { error: error.message });
+        }
+    });
+    await new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", resolve);
+    });
+    origin = `http://127.0.0.1:${server.address().port}`;
+    return {
+        url: `${origin}/?token=${token}`,
+        close: () => new Promise((resolve, reject) => {
+            server.close((error) => error ? reject(error) : resolve());
+            server.closeIdleConnections();
+        }),
+    };
+}

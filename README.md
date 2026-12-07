@@ -1,0 +1,172 @@
+# Prompt Enricher for GitHub Copilot
+
+Automatically improve the prompts you write to Copilot, and compare your original
+text with the actual AI-generated result in a local **Prompt Enricher** canvas.
+
+Your original request stays intact. An isolated Copilot model call adds a clearer,
+more detailed, structured prompt as **advisory context**, not replacement
+instructions or permission to do extra work.
+
+## Requirements and supported surfaces
+
+- A GitHub Copilot app/runtime supporting SDK extensions, prompt-submission hooks,
+  and extension canvases. The canvas requires the desktop app; a terminal CLI
+  alone does not provide its side panel.
+- A separately installed, signed-in [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/cli-getting-started),
+  available on `PATH`, and an account with Copilot model access.
+- The extension host must support Node.js 22.13 or newer (`node:sqlite`).
+  Development tests require that Node.js version too.
+
+The plugin runs in **local sessions where it is enabled**. Existing sessions may
+need a reload or restart after installation. Remote/cloud sessions, VS Code's
+Copilot Chat, and other plugin clients are not supported by this implementation.
+Plugin installation does not grant access to accounts or bypass organization policy.
+
+## Install
+
+Add this repository as a marketplace, then install the plugin:
+
+```sh
+copilot plugin marketplace add sidanmor/copilot-prompt-enricher
+copilot plugin install prompt-enricher@sidanmor-prompt-enricher
+```
+
+Direct repository installation also works in current CLI versions, but is
+deprecated upstream in favor of marketplace installation:
+
+```sh
+copilot plugin install sidanmor/copilot-prompt-enricher
+```
+
+In the Copilot app, use **Customize** to add the marketplace and enable
+**prompt-enricher**, if those controls are available in your app version.
+Restart or reload existing local sessions, then submit a prompt and open:
+
+```text
+/enricher ui
+```
+
+**Migrating from the standalone extension:** disable or move your old
+`$COPILOT_HOME/extensions/prompt-enricher` copy before enabling this plugin.
+Do not load both copies: they register the same hook, command, tool, and canvas.
+The plugin reuses the existing history location; installation does not import
+or upload your data.
+
+## Controls
+
+| Control | Effect |
+| --- | --- |
+| `!raw your prompt` | Skip enrichment once; remove the `!raw ` prefix. |
+| `/enricher off` | Turn enrichment off in this session. |
+| `/enricher on` | Turn it back on. |
+| `/enricher status` | Show this session's state and last outcome. |
+| `/enricher ui` | Open the local history canvas. |
+| Ask Copilot to preview enrichment for quoted sample text | Use the `prompt_enricher` tool without submitting that sample as a task. |
+
+Slash commands and blank messages do not trigger an AI call. Session on/off state
+resets to **on** when the extension reloads. Disable the plugin to turn it off
+across sessions.
+
+The canvas shows session names, submissions/previews, original and improved text,
+status, duration, copy buttons, and a bounded line diff. It records even when
+closed. Session metadata loads in the background; idle refreshes check a cheap
+revision rather than repeatedly rebuilding the entire view.
+
+The UI is observational. It does **not** provide approval-before-submission:
+preview a sample separately when you want to inspect a result first.
+
+## What the AI does
+
+The prompt editor expands useful details and clarifies objectives, constraints,
+deliverables, and completion criteria without inventing facts or mandatory
+requirements. Optional ideas stay optional. Questions stay questions, plans stay
+plans, and quoted prompts remain material to edit, not commands to execute.
+Simple messages stay concise.
+
+The editor cannot read your conversation or attachments. References must be
+resolved by the main assistant using its existing context. Generated context
+cannot override your original request or the assistant's safety rules.
+
+There is no 180-word limit. Output is requested within 5,000 characters and rejected
+above 6,000. The exact instructions are in
+[`generate.mjs`](extensions/prompt-enricher/generate.mjs).
+
+**Cost and latency:** each enriched submission or explicit preview makes an
+additional model call using `auto` and the locally signed-in CLI account. That
+account can differ from the app's selected repository account. Calls add latency
+and consume Copilot usage. Generation has a 30-second timeout; failures are
+reported and the original prompt continues unchanged.
+
+## Privacy and storage
+
+- Prompt text is sent to Copilot's model service to generate enrichment. This is
+  **not offline inference**. The dashboard itself adds no external uploads,
+  analytics, or third-party assets.
+- Original/improved pairs are stored locally at
+  `$COPILOT_HOME/extension-data/prompt-enricher/history.sqlite`.
+  `COPILOT_HOME` defaults to `~/.copilot`.
+- Worker runtime state lives under
+  `$COPILOT_HOME/extension-data/prompt-enricher/runtime`, outside the installed
+  plugin. Copilot can retain normal inference/session data there.
+- Recognized trailing app metadata is excluded from enrichment and originals.
+  Extraction is conservative because the hook exposes no separate authored-text
+  field; ambiguous or unknown formats can remain. Quoted/fenced examples are kept.
+- The session catalog reads `session-state/*/workspace.yaml` metadata only, not
+  transcripts. Sessions predating activation have no recorded pairs.
+- The loopback-only dashboard uses a random access token, host/origin checks,
+  restricted assets, and text-only prompt rendering. Do not share its temporary
+  URL or treat it as a permanent Dashboard bookmark.
+- Retention defaults to 30 days; choose 7, 30, 90, or until cleared. Cleanup occurs
+  during use, not on a timer when Copilot is closed.
+- Clearing history requires confirmation and affects only the selected session's
+  recorded pairs. It does not delete the Copilot session, worker inference data,
+  transcripts, backups, or already-loaded views.
+
+The published repository contains source and synthetic tests only, not your
+prompt history, runtime state, local settings, or credentials.
+
+## Update and uninstall
+
+```sh
+copilot plugin update prompt-enricher@sidanmor-prompt-enricher
+copilot plugin uninstall prompt-enricher@sidanmor-prompt-enricher
+```
+
+Reload/restart existing sessions after an update or uninstall. Uninstalling the
+plugin does not erase its separate local data. Use the canvas's clear controls
+before uninstalling if you want to remove recorded pairs.
+For a direct repository installation, use just `prompt-enricher` instead of the
+`plugin@marketplace` name in these commands.
+
+## Troubleshooting
+
+If the CLI is not found, install it on `PATH` or set `COPILOT_CLI_PATH` to its
+native executable or JavaScript entry point, then restart Copilot. Native Windows
+installations use `copilot.exe`; npm installations can use
+`node_modules/@github/copilot/npm-loader.js` in the global npm prefix. Batch
+wrappers (`.cmd`/`.bat`) cannot be launched directly by the SDK.
+
+If enrichment fails, check `/enricher status`, CLI sign-in, model access, and the
+extension's log in the app. Missing canvas support is a host compatibility issue,
+not a reason to disable policy checks. If commands or canvases collide, remove
+the old standalone copy or another instance of the plugin.
+
+## Development
+
+No npm dependencies are bundled. The host supplies `@microsoft/copilot-sdk`;
+do not install it into the extension just to make host imports resolve.
+
+```sh
+npm test
+npm run check
+copilot --plugin-dir . plugin list --json
+```
+
+This plugin uses Copilot's documented **legacy manifest format** because its
+`extensions` field configures executable extension directories. The similarly
+named Agent Plugins 1.0 field instead contains client-specific metadata.
+The eager `extension.mjs` registers its hook, tool, command, and canvas together;
+there is intentionally no lazy activation manifest that would leave the
+automatic hook dormant.
+
+Licensed under [MIT](LICENSE).

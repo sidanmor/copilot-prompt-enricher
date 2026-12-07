@@ -1,0 +1,125 @@
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { randomUUID } from "node:crypto";
+import { extractUserText } from "./user-text.mjs";
+
+export class History {
+    constructor(path) {
+        mkdirSync(dirname(path), { recursive: true });
+        this.db = new DatabaseSync(path);
+        this.db.exec(`
+            PRAGMA busy_timeout=5000;
+            PRAGMA journal_mode=WAL;
+            PRAGMA secure_delete=ON;
+            CREATE TABLE IF NOT EXISTS records (
+                id TEXT PRIMARY KEY, session_id TEXT NOT NULL, kind TEXT NOT NULL,
+                original TEXT NOT NULL, enriched TEXT, status TEXT NOT NULL,
+                started_at INTEGER NOT NULL, finished_at INTEGER, duration_ms INTEGER,
+                error TEXT, instruction_version TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS records_session_time ON records(session_id, started_at DESC);
+            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+            INSERT OR IGNORE INTO settings VALUES ('retention_days', 30);
+        `);
+        this.cleanOriginals();
+    }
+
+    cleanOriginals() {
+        this.db.exec("BEGIN IMMEDIATE");
+        try {
+            const rows = this.db.prepare("SELECT id, original FROM records WHERE kind='submission' AND original LIKE '%<app_user_message_source_json>%'").all();
+            const update = this.db.prepare("UPDATE records SET original=? WHERE id=?");
+            const remove = this.db.prepare("DELETE FROM records WHERE id=?");
+            for (const row of rows) {
+                const original = extractUserText(row.original);
+                if (original === row.original) continue;
+                if (original.trim()) update.run(original, row.id);
+                else remove.run(row.id);
+            }
+            this.db.exec("COMMIT");
+        } catch (error) {
+            this.db.exec("ROLLBACK");
+            throw error;
+        }
+    }
+
+    maintain(force = false) {
+        const now = Date.now();
+        if (!force && this.lastMaintenanceAt !== undefined && now - this.lastMaintenanceAt < 60000) return;
+        const days = this.retention();
+        if (days) this.db.prepare("DELETE FROM records WHERE started_at < ?").run(now - days * 86400000);
+        this.db.prepare(`UPDATE records SET status='failed', error='Enrichment was interrupted or its provider stopped.',
+            finished_at=? WHERE status='enriching' AND started_at < ?`).run(now, now - 120000);
+        this.lastMaintenanceAt = now;
+    }
+
+    revision() {
+        this.maintain();
+        const { data_version: external } = this.db.prepare("PRAGMA data_version").get();
+        const { changes } = this.db.prepare("SELECT total_changes() AS changes").get();
+        return `${external}:${changes}`;
+    }
+
+    begin({ sessionId, prompt, kind = "submission" }) {
+        if (typeof sessionId !== "string" || !sessionId) throw new Error("Source session ID is required for recording.");
+        if (kind === "submission") prompt = extractUserText(prompt);
+        const id = randomUUID();
+        this.db.prepare(`INSERT INTO records
+            (id, session_id, kind, original, status, started_at, instruction_version)
+            VALUES (?, ?, ?, ?, 'enriching', ?, 'detailed-v1')`).run(id, sessionId, kind, prompt, Date.now());
+        return id;
+    }
+
+    finish(id, { status, enriched = null, error = null }) {
+        if (!["enriched", "failed", "bypassed", "disabled"].includes(status)) throw new Error("Invalid history outcome.");
+        const now = Date.now();
+        this.db.prepare(`UPDATE records SET status=?, enriched=?, error=?, finished_at=?,
+            duration_ms=?-started_at WHERE id=? AND status='enriching'`).run(status, enriched, error, now, now, id);
+    }
+
+    sessions() {
+        this.maintain();
+        return this.db.prepare(`SELECT session_id AS id, MAX(started_at) AS lastActivity,
+            COUNT(*) AS count, SUM(status='enriched') AS enrichedCount FROM records GROUP BY session_id
+            ORDER BY lastActivity DESC`).all();
+    }
+
+    list(sessionId, page = 0, kind = "all") {
+        if (!Number.isInteger(page) || page < 0 || page > 100000) throw new Error("Invalid history page.");
+        if (!["all", "submission", "preview"].includes(kind)) throw new Error("Invalid history filter.");
+        this.maintain();
+        const filter = kind === "all" ? "" : " AND kind=?";
+        const args = kind === "all" ? [sessionId] : [sessionId, kind];
+        const total = this.db.prepare(`SELECT COUNT(*) AS count FROM records WHERE session_id=?${filter}`).get(...args).count;
+        const records = this.db.prepare(`SELECT id, kind, status, started_at AS startedAt,
+            duration_ms AS durationMs, substr(original, 1, 110) AS preview
+            FROM records WHERE session_id=?${filter} ORDER BY started_at DESC, id DESC LIMIT 25 OFFSET ?`)
+            .all(...args, page * 25);
+        return { records, total, page, pageSize: 25 };
+    }
+
+    get(id) {
+        return this.db.prepare(`SELECT id, session_id AS sessionId, kind, original, enriched, status,
+            started_at AS startedAt, finished_at AS finishedAt, duration_ms AS durationMs,
+            error, instruction_version AS instructionVersion FROM records WHERE id=?`).get(id) ?? null;
+    }
+
+    retention() {
+        return this.db.prepare("SELECT value FROM settings WHERE key='retention_days'").get().value;
+    }
+
+    setRetention(days) {
+        if (![0, 7, 30, 90].includes(days)) throw new Error("Retention must be 0, 7, 30, or 90 days.");
+        this.db.prepare("UPDATE settings SET value=? WHERE key='retention_days'").run(days);
+        this.maintain(true);
+    }
+
+    clear(sessionId) {
+        if (typeof sessionId !== "string" || !sessionId) throw new Error("Select a session to clear.");
+        this.db.prepare("DELETE FROM records WHERE session_id=?").run(sessionId);
+        this.db.exec("PRAGMA wal_checkpoint(PASSIVE)");
+    }
+
+    close() { this.db.close(); }
+}
