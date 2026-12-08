@@ -160,6 +160,28 @@ account can differ from the app's selected repository account. Calls add latency
 and consume Copilot usage. Generation has a 30-second timeout; failures are
 reported and the original prompt continues unchanged.
 
+## How it works under the hood
+
+The plugin has two independent paths: a submission hook that generates enrichment,
+and a local canvas that displays the recorded result. Closing the canvas does not
+stop recording.
+
+```mermaid
+flowchart LR
+    Prompt["Your submitted prompt"] --> Hook["Submission hook"]
+    Hook -->|Authored text only| Worker["Isolated Copilot CLI worker"]
+    Worker <-->|Model request and response| Service["Copilot model service"]
+    Worker -->|Improved prompt| Hook
+    Hook -->|Original message plus advisory context| Main["Main Copilot session"]
+    Hook -->|Original, result, status| DB[("Local SQLite history")]
+    DB --> Server["Loopback HTTP server"]
+    Server --> Canvas["Prompt Enricher canvas"]
+```
+
+For the execution sequence, module map, storage and privacy boundaries, canvas
+refresh flow, and instructions for debugging or changing the plugin, read the
+[Under the hood guide](docs/under-the-hood.md).
+
 ## Privacy and storage
 
 - Prompt text is sent to Copilot's model service to generate enrichment. This is
