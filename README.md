@@ -150,6 +150,8 @@ The canvas shows session names, submissions/previews, original and improved text
 status, duration, copy buttons, and a bounded line diff. Readable prompt cards sit
 side by side on wide screens and stack in narrow panels. Colors follow the app
 theme, with light/dark system defaults when viewed outside the app.
+**Recorded sessions only** is checked by default. Uncheck it to include sessions
+without recorded prompt pairs.
 It records even when
 closed. Session metadata loads in the background; idle refreshes check a cheap
 revision rather than repeatedly rebuilding the entire view.
