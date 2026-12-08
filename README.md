@@ -151,8 +151,53 @@ It records even when
 closed. Session metadata loads in the background; idle refreshes check a cheap
 revision rather than repeatedly rebuilding the entire view.
 
-The UI is observational. It does **not** provide approval-before-submission:
+The history comparison is observational. It does **not** provide approval-before-submission:
 preview a sample separately when you want to inspect a result first.
+
+## Customize enrichment
+
+Open `/enricher ui`, then select **Settings**. Check or uncheck capabilities and
+add up to **2,000 characters** of your own editing preferences.
+
+| Capability | Default |
+| --- | --- |
+| Clarify the objective | On |
+| Structure requirements and deliverables | On |
+| Expand useful detail | On |
+| Suggest a useful approach | On |
+| Clarify success criteria | On |
+| Highlight missing context | On |
+| Add illustrative examples | Off |
+| Suggest alternatives and trade-offs | Off |
+| Emphasize verification and edge cases | Off |
+
+The six enabled defaults carry forward the original editor's behavior. Additional
+instructions start empty. For example: "Prefer plain language and concise bullet
+points." Unchecked options stop proactive additions, never requirements already in
+your original prompt. With everything unchecked, the editor makes only a minimal,
+faithful clarification; `/enricher off` still bypasses automatic enrichment.
+
+![Prompt Enricher Settings showing six enabled core improvements, three optional additions, custom instructions, and draft preview controls.](docs/images/prompt-enricher-settings.png)
+
+Use **Try your current draft** to preview a sample of up to 12,000 characters.
+This makes a Copilot model call and records a preview in the panel's session; it
+does not submit the sample as a task or save settings. The preview tool uses saved
+settings instead.
+
+**Save changes** makes preferences apply to future requests in all enabled local
+sessions using the same Copilot home on this device. Saving makes no model call.
+Requests already running keep their settings snapshot. **Restore defaults** edits
+the draft only; **Discard changes** loads the latest saved settings. Conflicting
+saves from multiple panels are rejected instead of silently overwriting changes.
+Session on/off state remains separate and resets on extension reload as before.
+After updating the plugin, reload extensions or restart older sessions so they
+load the version that supports these settings.
+
+The original request and fixed protections take precedence over capability
+settings, which take precedence over custom preferences. These are instructions
+to the AI editor, not deterministic output guarantees or new tool permissions.
+History's **Settings used** shows each new request's snapshot; older entries say
+settings were not recorded. Closing or switching tabs never saves a draft.
 
 ## What the AI does
 
@@ -168,7 +213,9 @@ cannot override your original request or the assistant's safety rules.
 
 There is no 180-word limit. Output is requested within 5,000 characters and rejected
 above 6,000. The exact instructions are in
-[`generate.mjs`](extensions/prompt-enricher/generate.mjs).
+[`configuration.mjs`](extensions/prompt-enricher/configuration.mjs);
+[`generate.mjs`](extensions/prompt-enricher/generate.mjs) applies them to the
+isolated worker.
 
 **Cost and latency:** each enriched submission or explicit preview makes an
 additional model call using `auto` and the locally signed-in CLI account. That
@@ -206,6 +253,10 @@ refresh flow, and instructions for debugging or changing the plugin, read the
 - Original/improved pairs are stored locally at
   `$COPILOT_HOME/extension-data/prompt-enricher/history.sqlite`.
   `COPILOT_HOME` defaults to `~/.copilot`.
+- Saved preferences and per-request settings snapshots are in that same local
+  database. Additional instructions are sent to the model with enriched prompts;
+  do not enter secrets. Clearing session history does not reset saved preferences.
+  Resetting preferences does not remove snapshots from older records.
 - Worker runtime state lives under
   `$COPILOT_HOME/extension-data/prompt-enricher/runtime`, outside the installed
   plugin. Copilot can retain normal inference/session data there.

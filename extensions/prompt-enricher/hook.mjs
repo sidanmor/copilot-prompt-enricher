@@ -1,20 +1,21 @@
 import { extractUserText } from "./user-text.mjs";
 
-export function createPromptHook({ isEnabled, generate, notify, record }) {
+export function createPromptHook({ isEnabled, generate, notify, record, readConfiguration }) {
     return async ({ prompt: submittedPrompt, sessionId }) => {
         const prompt = extractUserText(submittedPrompt);
         if (!prompt.trim() || prompt.trimStart().startsWith("/")) return;
-        const id = await record?.begin({ sessionId, prompt });
-        if (prompt.startsWith("!raw ")) {
-            await record?.finish(id, { status: "bypassed" });
-            return { modifiedPrompt: submittedPrompt.slice(5) };
-        }
-        if (!isEnabled()) {
-            await record?.finish(id, { status: "disabled" });
+        const bypassed = prompt.startsWith("!raw ");
+        if (bypassed || !isEnabled()) {
+            const id = await record?.begin({ sessionId, prompt });
+            await record?.finish(id, { status: bypassed ? "bypassed" : "disabled" });
+            if (bypassed) return { modifiedPrompt: submittedPrompt.slice(5) };
             return;
         }
+        let id;
         try {
-            const context = await generate(prompt);
+            const configuration = readConfiguration?.();
+            id = await record?.begin({ sessionId, prompt, configuration });
+            const context = await generate(prompt, configuration?.config);
             await record?.finish(id, { status: "enriched", enriched: context });
             await notify("Prompt enriched with AI context; original message preserved.");
             return {

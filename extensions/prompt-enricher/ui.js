@@ -1,4 +1,5 @@
 import { lineDiff } from "./diff.mjs";
+import { CAPABILITIES, CUSTOM_INSTRUCTIONS_LIMIT, PREVIEW_PROMPT_LIMIT, defaultConfiguration, validateConfiguration, validatePreviewPrompt } from "./configuration.mjs";
 
 const $ = (id) => document.getElementById(id);
 const token = new URL(location.href).searchParams.get("token") || sessionStorage.getItem("enricher-token");
@@ -8,16 +9,21 @@ let sessions = [], selectedSession, selectedRecord, record, page = 0, revision =
 let controller, viewVersion = "", pollTimer;
 let disposed = false;
 let sessionSignature = "", recordSignature = "", detailSignature = "";
+let baseConfiguration, latestConfiguration, settingsDirty = false, settingsBusy = "", previewingSettings = false;
 const date = (value) => new Date(value).toLocaleString();
 function showError(error) { $("error").hidden = false; $("error").textContent = error.message; }
-async function api(path, body, signal) {
+async function api(path, body, signal, timeout = 10000) {
     const response = await fetch(path, {
         headers: { "x-enricher-token": token, ...(body ? { "Content-Type": "application/json" } : {}) },
         ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
+    if (!response.ok) {
+        const error = new Error(data.error || `Request failed (${response.status}).`);
+        error.status = response.status;
+        throw error;
+    }
     return data;
 }
 function button(title, subtitle, active, action) {
@@ -70,6 +76,15 @@ function renderDetail() {
     $("record-meta").textContent = `${date(record.startedAt)} / ${record.kind}${record.durationMs === null ? "" : ` / ${(record.durationMs / 1000).toFixed(1)}s`}`;
     $("record-meta").title = `Instruction version: ${record.instructionVersion}`;
     $("original").textContent = record.original;
+    const snapshot = record.configuration;
+    $("record-settings-summary").textContent = snapshot
+        ? `${snapshot.revision === null ? "Unsaved draft" : `Saved revision ${snapshot.revision}`} / ${record.instructionVersion}`
+        : "Settings not recorded for this entry.";
+    $("record-settings-text").hidden = !snapshot;
+    $("record-settings-text").textContent = snapshot
+        ? [...CAPABILITIES.map(({ id, label }) => `${snapshot.config.capabilities[id] ? "On" : "Off"}: ${label}`),
+            "", "Additional instructions:", snapshot.config.customInstructions || "(none)"].join("\n")
+        : "";
     const absent = {
         enriching: "Enrichment in progress...",
         bypassed: "Bypassed with !raw. No enriched context was generated.",
@@ -123,6 +138,7 @@ async function refresh({ forceCatalog = false } = {}) {
         });
         const data = await api(`api/view?${query}`, undefined, request.signal);
         if (current !== revision) return;
+        acceptConfiguration(data.configuration);
         sessions = data.sessions;
         selectedSession = data.sessionId;
         selectedRecord = data.record?.id;
@@ -138,8 +154,7 @@ async function refresh({ forceCatalog = false } = {}) {
         else $("error").hidden = true;
     } catch (error) {
         if (!request.signal.aborted && current === revision) showError(error);
-    }
-    finally {
+    } finally {
         if (current === revision) {
             controller = null;
             $("refresh").textContent = "Refresh";
@@ -147,6 +162,136 @@ async function refresh({ forceCatalog = false } = {}) {
         }
     }
 }
+function readDraft() {
+    return {
+        schemaVersion: 1,
+        capabilities: Object.fromEntries(CAPABILITIES.map(({ id }) => [id, $(`capability-${id}`).checked])),
+        customInstructions: $("custom-instructions").value,
+    };
+}
+function writeDraft(config) {
+    for (const { id } of CAPABILITIES) $(`capability-${id}`).checked = config.capabilities[id];
+    $("custom-instructions").value = config.customInstructions;
+}
+function populateDraft(snapshot) {
+    baseConfiguration = structuredClone(snapshot);
+    writeDraft(snapshot.config);
+    settingsDirty = false;
+}
+function updateSettingsState() {
+    const conflict = baseConfiguration && latestConfiguration.revision !== baseConfiguration.revision;
+    const busy = Boolean(settingsBusy);
+    $("settings-fields").disabled = !baseConfiguration || busy;
+    $("save-settings").disabled = !settingsDirty || busy || conflict;
+    $("discard-settings").disabled = !baseConfiguration || busy || (!settingsDirty && !conflict);
+    $("reset-settings").disabled = !baseConfiguration || busy;
+    $("preview-settings").disabled = !baseConfiguration || previewingSettings || busy || !$("sample-prompt").value.trim();
+    $("custom-count").textContent = `${$("custom-instructions").value.length} / ${CUSTOM_INSTRUCTIONS_LIMIT}`;
+    if (baseConfiguration) {
+        $("settings-state").textContent = settingsBusy
+            || (conflict ? "Changed in another panel. Your draft is preserved; discard to load the latest settings."
+                : settingsDirty ? "Unsaved changes" : `Saved revision ${baseConfiguration.revision}`);
+    }
+}
+function acceptConfiguration(snapshot) {
+    latestConfiguration = snapshot;
+    if (!baseConfiguration || (!settingsDirty && !settingsBusy)) populateDraft(snapshot);
+    updateSettingsState();
+}
+function showSettingsError(error) {
+    $("settings-error").textContent = error.message;
+    $("settings-error").hidden = false;
+}
+for (const item of CAPABILITIES) {
+    const label = document.createElement("label");
+    label.className = "capability";
+    const input = document.createElement("input"), content = document.createElement("span");
+    input.type = "checkbox"; input.id = `capability-${item.id}`;
+    const title = document.createElement("strong"), help = document.createElement("small");
+    title.textContent = item.label; help.textContent = item.description;
+    content.append(title, help); label.append(input, content);
+    $(item.default ? "core-capabilities" : "optional-capabilities").append(label);
+}
+$("custom-instructions").maxLength = CUSTOM_INSTRUCTIONS_LIMIT;
+$("sample-prompt").maxLength = PREVIEW_PROMPT_LIMIT;
+$("settings-form").addEventListener("input", () => {
+    settingsDirty = JSON.stringify(readDraft()) !== JSON.stringify(baseConfiguration.config);
+    updateSettingsState();
+});
+$("sample-prompt").addEventListener("input", updateSettingsState);
+$("settings-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if ($("save-settings").disabled) return;
+    $("settings-error").hidden = true;
+    settingsBusy = "Saving..."; updateSettingsState();
+    try {
+        const snapshot = await api("api/configuration", {
+            config: validateConfiguration(readDraft()), expectedRevision: baseConfiguration.revision,
+        });
+        latestConfiguration = snapshot; populateDraft(snapshot);
+    } catch (error) {
+        showSettingsError(error);
+        if (error.status === 409) {
+            try { latestConfiguration = await api("api/configuration"); }
+            catch (readError) { showSettingsError(new Error(`${error.message} Could not reload settings: ${readError.message}`)); }
+        }
+    } finally { settingsBusy = ""; updateSettingsState(); }
+});
+$("discard-settings").addEventListener("click", async () => {
+    if (settingsDirty && !confirm("Discard your unsaved enrichment settings and load the latest saved settings?")) return;
+    settingsBusy = "Loading saved settings..."; updateSettingsState();
+    try {
+        latestConfiguration = await api("api/configuration");
+        populateDraft(latestConfiguration);
+        $("settings-error").hidden = true;
+    } catch (error) { showSettingsError(error); }
+    finally { settingsBusy = ""; updateSettingsState(); }
+});
+$("reset-settings").addEventListener("click", () => {
+    writeDraft(defaultConfiguration());
+    settingsDirty = JSON.stringify(readDraft()) !== JSON.stringify(baseConfiguration.config);
+    updateSettingsState();
+});
+$("preview-settings").addEventListener("click", async () => {
+    if ($("preview-settings").disabled) return;
+    $("settings-error").hidden = true;
+    $("settings-preview").hidden = true;
+    previewingSettings = true; updateSettingsState();
+    $("preview-state").textContent = "Generating a preview with your current draft...";
+    try {
+        const config = validateConfiguration(readDraft()), prompt = validatePreviewPrompt($("sample-prompt").value);
+        const result = await api("api/preview", { prompt, config }, undefined, 45000);
+        $("sample-original").textContent = result.original;
+        $("sample-enriched").textContent = result.enriched;
+        $("settings-preview").hidden = false;
+        $("preview-state").textContent = JSON.stringify(readDraft()) === JSON.stringify(config) && $("sample-prompt").value === prompt
+            ? "Preview complete. Settings were not saved; the sample was not submitted as a task."
+            : "Preview uses the draft captured when it started. Your draft or sample has since changed.";
+    } catch (error) {
+        showSettingsError(error);
+        $("preview-state").textContent = "Preview failed. Your saved settings and main session are unchanged.";
+    } finally { previewingSettings = false; updateSettingsState(); }
+});
+function selectTab(name) {
+    for (const tab of ["history", "settings"]) {
+        const active = name === tab;
+        $(`${tab}-tab`).setAttribute("aria-selected", String(active));
+        $(`${tab}-tab`).tabIndex = active ? 0 : -1;
+        $(`${tab}-panel`).hidden = !active;
+    }
+}
+for (const name of ["history", "settings"]) {
+    $(`${name}-tab`).addEventListener("click", () => selectTab(name));
+    $(`${name}-tab`).addEventListener("keydown", (event) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const target = event.key === "Home" ? "history" : event.key === "End" ? "settings" : name === "history" ? "settings" : "history";
+        selectTab(target); $(`${target}-tab`).focus();
+    });
+}
+addEventListener("beforeunload", (event) => {
+    if (settingsDirty) { event.preventDefault(); event.returnValue = ""; }
+});
 async function checkForChanges() {
     try {
         if (!disposed && !document.hidden && !controller) {

@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { extractUserText } from "./user-text.mjs";
+import { ConfigurationError, defaultConfiguration, INSTRUCTION_VERSION, validateConfiguration } from "./configuration.mjs";
 
 export class History {
     constructor(path) {
@@ -21,7 +22,21 @@ export class History {
             CREATE INDEX IF NOT EXISTS records_session_time ON records(session_id, started_at DESC);
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
             INSERT OR IGNORE INTO settings VALUES ('retention_days', 30);
+            CREATE TABLE IF NOT EXISTS enrichment_configuration (
+                id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, config_json TEXT NOT NULL
+            );
         `);
+        this.db.exec("BEGIN IMMEDIATE");
+        try {
+            if (!this.db.prepare("PRAGMA table_info(records)").all().some((column) => column.name === "configuration_json")) {
+                this.db.exec("ALTER TABLE records ADD COLUMN configuration_json TEXT");
+            }
+            this.db.prepare("INSERT OR IGNORE INTO enrichment_configuration VALUES (1, 0, ?)").run(JSON.stringify(defaultConfiguration()));
+            this.db.exec("COMMIT");
+        } catch (error) {
+            this.db.exec("ROLLBACK");
+            throw error;
+        }
         this.cleanOriginals();
     }
 
@@ -61,13 +76,14 @@ export class History {
         return `${external}:${changes}`;
     }
 
-    begin({ sessionId, prompt, kind = "submission" }) {
+    begin({ sessionId, prompt, kind = "submission", configuration = null }) {
         if (typeof sessionId !== "string" || !sessionId) throw new Error("Source session ID is required for recording.");
         if (kind === "submission") prompt = extractUserText(prompt);
         const id = randomUUID();
         this.db.prepare(`INSERT INTO records
-            (id, session_id, kind, original, status, started_at, instruction_version)
-            VALUES (?, ?, ?, ?, 'enriching', ?, 'detailed-v1')`).run(id, sessionId, kind, prompt, Date.now());
+            (id, session_id, kind, original, status, started_at, instruction_version, configuration_json)
+            VALUES (?, ?, ?, ?, 'enriching', ?, ?, ?)`).run(id, sessionId, kind, prompt, Date.now(),
+                configuration ? INSTRUCTION_VERSION : "detailed-v1", configuration ? JSON.stringify(configuration) : null);
         return id;
     }
 
@@ -100,9 +116,26 @@ export class History {
     }
 
     get(id) {
-        return this.db.prepare(`SELECT id, session_id AS sessionId, kind, original, enriched, status,
+        const record = this.db.prepare(`SELECT id, session_id AS sessionId, kind, original, enriched, status,
             started_at AS startedAt, finished_at AS finishedAt, duration_ms AS durationMs,
-            error, instruction_version AS instructionVersion FROM records WHERE id=?`).get(id) ?? null;
+            error, instruction_version AS instructionVersion, configuration_json AS configurationJson FROM records WHERE id=?`).get(id);
+        if (!record) return null;
+        const { configurationJson, ...values } = record;
+        return { ...values, configuration: configurationJson ? JSON.parse(configurationJson) : null };
+    }
+
+    configuration() {
+        const row = this.db.prepare("SELECT revision, config_json FROM enrichment_configuration WHERE id=1").get();
+        return { revision: row.revision, config: validateConfiguration(JSON.parse(row.config_json)) };
+    }
+
+    saveConfiguration(config, expectedRevision) {
+        const validated = validateConfiguration(config);
+        if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new ConfigurationError("A valid settings revision is required.");
+        const result = this.db.prepare(`UPDATE enrichment_configuration SET config_json=?, revision=revision+1
+            WHERE id=1 AND revision=? RETURNING revision`).get(JSON.stringify(validated), expectedRevision);
+        if (!result) throw new ConfigurationError("Settings changed in another panel. Discard your draft to load the latest settings before saving again.", 409);
+        return { revision: result.revision, config: validated };
     }
 
     retention() {

@@ -1,14 +1,16 @@
 import { createServer } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { ConfigurationError, validateConfiguration, validatePreviewPrompt } from "./configuration.mjs";
 
-export async function startHistoryServer({ history, currentSessionId, catalog }) {
+export async function startHistoryServer({ history, currentSessionId, catalog, preview }) {
     const token = randomBytes(32).toString("hex");
     const assets = new Map(await Promise.all([
         ["", "ui.html", "text/html; charset=utf-8"],
         ["ui.js", "ui.js", "text/javascript; charset=utf-8"],
         ["ui.css", "ui.css", "text/css; charset=utf-8"],
         ["diff.mjs", "diff.mjs", "text/javascript; charset=utf-8"],
+        ["configuration.mjs", "configuration.mjs", "text/javascript; charset=utf-8"],
     ].map(async ([route, file, type]) => [route, { type, body: await readFile(new URL(file, import.meta.url)) }])));
     let cachedCatalog = [];
     let catalogTime = 0;
@@ -42,6 +44,7 @@ export async function startHistoryServer({ history, currentSessionId, catalog })
         };
     }
     let origin;
+    let previewing = false;
     const server = createServer(async (req, res) => {
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Content-Type-Options", "nosniff");
@@ -80,6 +83,7 @@ export async function startHistoryServer({ history, currentSessionId, catalog })
                 refreshCatalog();
                 return json(200, { version: revision() });
             }
+            if (req.method === "GET" && route === "api/configuration") return json(200, history.configuration());
             if (req.method === "GET" && route === "api/view") {
                 // A concurrent write during assembly must remain visible to the next version check.
                 const version = revision();
@@ -95,20 +99,39 @@ export async function startHistoryServer({ history, currentSessionId, catalog })
                 if (!record || record.sessionId !== sessionId || (kind !== "all" && record.kind !== kind)) {
                     record = list.records[0] ? history.get(list.records[0].id) : null;
                 }
-                return json(200, { ...snapshot, sessionId, list, record, version });
+                return json(200, { ...snapshot, sessionId, list, record, version, configuration: history.configuration() });
             }
             if (req.method === "GET" && route === "api/records") {
                 return json(200, history.list(url.searchParams.get("sessionId"), Number(url.searchParams.get("page") || 0), url.searchParams.get("kind") || "all"));
             }
             if (req.method === "GET" && route === "api/record") return json(200, history.get(url.searchParams.get("id")));
-            if (req.method === "POST" && ["api/clear", "api/retention"].includes(route)) {
+            if (req.method === "POST" && ["api/clear", "api/retention", "api/configuration", "api/preview"].includes(route)) {
                 if (req.headers["content-type"] !== "application/json") return json(415, { error: "JSON body required." });
-                let body = "";
+                const chunks = [];
+                let length = 0;
+                const limit = ["api/configuration", "api/preview"].includes(route) ? 65536 : 4096;
                 for await (const chunk of req) {
-                    body += chunk;
-                    if (body.length > 4096) return json(413, { error: "Request too large." });
+                    length += chunk.length;
+                    if (length > limit) return json(413, { error: "Request too large." });
+                    chunks.push(chunk);
                 }
-                const input = JSON.parse(body);
+                let input;
+                try { input = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+                catch (error) {
+                    if (error instanceof SyntaxError) return json(400, { error: "Invalid JSON body." });
+                    throw error;
+                }
+                if (!input || typeof input !== "object" || Array.isArray(input)) return json(400, { error: "JSON object required." });
+                if (route === "api/configuration") return json(200, history.saveConfiguration(input.config, input.expectedRevision));
+                if (route === "api/preview") {
+                    validatePreviewPrompt(input.prompt);
+                    const config = validateConfiguration(input.config);
+                    if (!preview) return json(503, { error: "AI preview is unavailable in this host." });
+                    if (previewing) return json(409, { error: "A preview is already running in this panel. Wait for it to finish." });
+                    previewing = true;
+                    try { return json(200, await preview({ prompt: input.prompt, config })); }
+                    finally { previewing = false; }
+                }
                 if (route === "api/clear") {
                     if (input.confirm !== true) return json(400, { error: "Confirmation required." });
                     history.clear(input.sessionId);
@@ -117,7 +140,7 @@ export async function startHistoryServer({ history, currentSessionId, catalog })
             }
             return json(404, { error: "Not found." });
         } catch (error) {
-            json(500, { error: error.message });
+            json(error instanceof ConfigurationError ? error.statusCode : 500, { error: error.message });
         }
     });
     await new Promise((resolve, reject) => {

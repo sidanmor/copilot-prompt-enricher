@@ -7,12 +7,14 @@ import { History } from "./history.mjs";
 import { createRecorder } from "./recorder.mjs";
 import { localSessions } from "./catalog.mjs";
 import { startHistoryServer } from "./server.mjs";
+import { createPreview } from "./preview.mjs";
 
 let enabled = true;
 let lastResult = "No prompts processed yet.";
 const home = process.env.COPILOT_HOME || join(homedir(), ".copilot");
 const history = new History(join(home, "extension-data", "prompt-enricher", "history.sqlite"));
 const recorder = createRecorder(history, (message) => session.log(message));
+const preview = createPreview({ history, generate: generateContext, record: recorder });
 const servers = new Map();
 const canvas = createCanvas({
     id: "prompt-enricher-history",
@@ -26,7 +28,10 @@ const canvas = createCanvas({
     }],
     open: async ({ instanceId, sessionId }) => {
         if (!servers.has(instanceId)) {
-            const pending = startHistoryServer({ history, currentSessionId: sessionId, catalog: () => localSessions(home) });
+            const pending = startHistoryServer({
+                history, currentSessionId: sessionId, catalog: () => localSessions(home),
+                preview: (input) => preview({ ...input, sessionId }),
+            });
             servers.set(instanceId, pending);
             try { await pending; }
             catch (error) { servers.delete(instanceId); throw error; }
@@ -49,6 +54,7 @@ const session = await joinSession({
                 isEnabled: () => enabled,
                 generate: generateContext,
                 record: recorder,
+                readConfiguration: () => history.configuration(),
                 notify: async (message) => {
                     lastResult = message;
                     await session.log(message);
@@ -87,13 +93,10 @@ const session = await joinSession({
             },
             handler: async ({ prompt }) => {
                 if (prompt === undefined) return { textResultForLlm: JSON.stringify({ enabled, lastResult }), resultType: "success" };
-                const id = await recorder.begin({ sessionId: session.sessionId, prompt, kind: "preview" });
                 try {
-                    const context = await generateContext(prompt);
-                    await recorder.finish(id, { status: "enriched", enriched: context });
-                    return { textResultForLlm: context, resultType: "success" };
+                    const result = await preview({ sessionId: session.sessionId, prompt });
+                    return { textResultForLlm: result.enriched, resultType: "success" };
                 } catch (error) {
-                    await recorder.finish(id, { status: "failed", error: error.message });
                     return { textResultForLlm: `Enrichment failed: ${error.message}`, resultType: "failure" };
                 }
             },

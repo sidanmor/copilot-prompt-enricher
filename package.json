@@ -1,12 +1,12 @@
 {
   "name": "copilot-prompt-enricher",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "license": "MIT",
   "engines": { "node": ">=22.13.0" },
   "scripts": {
-    "test": "node --test extensions/prompt-enricher/hook.test.mjs extensions/prompt-enricher/history.test.mjs extensions/prompt-enricher/runtime.test.mjs",
-    "check": "node --check extensions/prompt-enricher/extension.mjs && node --check extensions/prompt-enricher/generate.mjs && node --check extensions/prompt-enricher/ui.js"
+    "test": "node --test extensions/prompt-enricher/hook.test.mjs extensions/prompt-enricher/history.test.mjs extensions/prompt-enricher/runtime.test.mjs extensions/prompt-enricher/configuration.test.mjs",
+    "check": "node --check extensions/prompt-enricher/extension.mjs && node --check extensions/prompt-enricher/generate.mjs && node --check extensions/prompt-enricher/ui.js && node --check extensions/prompt-enricher/configuration.mjs && node --check extensions/prompt-enricher/preview.mjs"
   }
 }

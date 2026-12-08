@@ -12,8 +12,12 @@
     <div class="heading"><div class="mark" aria-hidden="true">PE</div><div><h1>Prompt Enricher</h1><p>A clearer prompt. Still your intent.</p></div></div>
     <div class="live"><span></span><span id="sync-status">Local history</span><button id="refresh" title="Refresh history">Refresh</button></div>
   </header>
+  <nav class="tabs" role="tablist" aria-label="Prompt Enricher views">
+    <button id="history-tab" type="button" role="tab" aria-selected="true" aria-controls="history-panel">History</button>
+    <button id="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel" tabindex="-1">Settings</button>
+  </nav>
   <div id="error" role="alert" hidden></div>
-  <div class="layout">
+  <div id="history-panel" class="layout" role="tabpanel" aria-labelledby="history-tab">
     <aside class="sessions">
       <div class="section-title">SESSIONS <span id="session-count"></span></div>
       <input id="search" type="search" placeholder="Find a session..." aria-label="Find a session">
@@ -44,11 +48,54 @@
             </div>
             <div class="advisory">Your original prompt and restrictions always take precedence.<details><summary>About this context</summary><p>Enrichment adds guidance; it does not replace your message. Recording an enrichment does not confirm the main Copilot turn completed.</p></details></div>
             <pre id="diff" hidden aria-label="Line differences"></pre>
+            <details id="record-settings" class="record-settings">
+              <summary>Settings used</summary>
+              <p id="record-settings-summary"></p>
+              <pre id="record-settings-text" hidden></pre>
+            </details>
             <p id="copy-result" role="status"></p>
           </div>
         </section>
       </div>
     </main>
   </div>
+  <section id="settings-panel" role="tabpanel" aria-labelledby="settings-tab" hidden>
+    <div class="settings-content">
+      <div class="settings-heading"><h2>Enrichment settings</h2><span id="settings-state" role="status">Loading settings...</span></div>
+      <p>Applies to all enabled local sessions on this device. Save affects future requests, not prompts already running. Session on/off controls are unchanged.</p>
+      <div id="settings-error" class="settings-error" role="alert" hidden></div>
+      <form id="settings-form">
+        <fieldset id="settings-fields" disabled>
+          <legend class="sr-only">Enrichment preferences</legend>
+          <fieldset class="capability-group"><legend>Core improvements</legend><div id="core-capabilities" class="capabilities"></div></fieldset>
+          <fieldset class="capability-group"><legend>Optional additions</legend><div id="optional-capabilities" class="capabilities"></div></fieldset>
+          <p class="settings-hint">Unchecked options stop automatic additions, never requirements in your original prompt. With everything unchecked, the editor makes only a minimal, faithful clarification.</p>
+          <div class="custom-instructions">
+            <label for="custom-instructions">Additional enrichment instructions</label>
+            <textarea id="custom-instructions" rows="5" maxlength="2000" placeholder="Prefer plain language and concise bullet points."></textarea>
+            <div class="text-meta"><span>Stored locally and sent to Copilot with enriched prompts. Do not enter secrets.</span><span id="custom-count">0 / 2000</span></div>
+          </div>
+        </fieldset>
+        <div class="settings-actions">
+          <button id="save-settings" type="submit" disabled>Save changes</button>
+          <button id="discard-settings" type="button" disabled>Discard changes</button>
+          <button id="reset-settings" type="button" disabled>Restore defaults</button>
+        </div>
+      </form>
+      <details class="protections"><summary>Protections always stay on</summary><p>Your original request and restrictions take precedence. The editor cannot invent facts, execute tasks, access conversation history or attachments, or gain tool permissions. Capability settings take precedence over conflicting custom preferences. These settings guide AI behavior, not guarantee identical wording.</p></details>
+      <section class="try-settings" aria-labelledby="try-heading">
+        <h3 id="try-heading">Try your current draft</h3>
+        <p>Preview uses a Copilot model call without submitting the sample as a task or saving your settings. It is recorded in this panel's session history.</p>
+        <label for="sample-prompt">Sample prompt</label>
+        <textarea id="sample-prompt" rows="3" maxlength="12000" placeholder="Explain this function. Do not edit any files."></textarea>
+        <button id="preview-settings" type="button" disabled>Preview enrichment</button>
+        <p id="preview-state" role="status"></p>
+        <div id="settings-preview" class="pair" hidden>
+          <article><div class="panel-heading"><h3>Original sample</h3></div><pre id="sample-original"></pre></article>
+          <article class="enriched"><div class="panel-heading"><h3>Enriched preview</h3></div><pre id="sample-enriched"></pre></article>
+        </div>
+      </section>
+    </div>
+  </section>
 </body>
 </html>

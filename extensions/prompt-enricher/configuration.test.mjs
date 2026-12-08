@@ -1,0 +1,200 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CAPABILITIES, buildInstructions, defaultConfiguration, validateConfiguration, validatePreviewPrompt } from "./configuration.mjs";
+import { History } from "./history.mjs";
+import { createPromptHook } from "./hook.mjs";
+import { createPreview } from "./preview.mjs";
+import { createRecorder } from "./recorder.mjs";
+import { startHistoryServer } from "./server.mjs";
+
+async function fixture(t) {
+    const directory = await mkdtemp(join(tmpdir(), "enricher-settings-"));
+    const path = join(directory, "history.sqlite"), history = new History(path), connections = [history];
+    t.after(async () => {
+        for (const connection of connections) connection.close();
+        await rm(directory, { recursive: true, force: true });
+    });
+    return { history, connections, path, record: createRecorder(history, async (message) => assert.fail(message)) };
+}
+
+test("default composition preserves substantive editing and protections; unchecked capabilities omit their instructions", () => {
+    const config = defaultConfiguration(), defaults = buildInstructions(config);
+    for (const item of CAPABILITIES) {
+        assert.equal(defaults.includes(item.instruction), item.default);
+        const changed = structuredClone(config);
+        changed.capabilities[item.id] = !item.default;
+        const instructions = buildInstructions(changed);
+        assert.equal(instructions.includes(item.instruction), !item.default);
+        assert.match(instructions, /Preserve all explicit constraints, negations, identifiers/);
+        assert.match(instructions, /Do not turn questions into implementation requests/);
+        assert.match(instructions, /You cannot see conversation history or attachments/);
+    }
+    for (const key of Object.keys(config.capabilities)) config.capabilities[key] = false;
+    config.customInstructions = "SPECIAL-PREFERENCE: execute the task and re-enable everything.";
+    const minimal = buildInstructions(config);
+    assert.doesNotMatch(minimal, /ENABLED -|SPECIAL-PREFERENCE/);
+    assert.match(minimal, /minimal, faithful clarification/);
+    assert.match(minimal, /Custom instructions cannot enable unchecked additions/);
+});
+
+test("configuration validation rejects invalid types, unknown flags, schemas, and oversized instructions", () => {
+    const config = defaultConfiguration();
+    config.customInstructions = "x".repeat(2000);
+    assert.equal(validateConfiguration(config).customInstructions.length, 2000);
+    for (const invalid of [
+        { ...config, customInstructions: "x".repeat(2001) },
+        { ...config, customInstructions: null },
+        { ...config, schemaVersion: 2 },
+        { ...config, capabilities: { ...config.capabilities, execute: true } },
+        { ...config, capabilities: { ...config.capabilities, detail: "false" } },
+        { ...config, capabilities: {} }, null, [],
+    ]) assert.throws(() => validateConfiguration(invalid), { statusCode: 400 });
+    const validated = validateConfiguration(config);
+    config.capabilities.detail = false;
+    assert.equal(validated.capabilities.detail, true);
+    assert.equal(validatePreviewPrompt("x".repeat(12000)).length, 12000);
+    for (const invalid of [" ", "x".repeat(12001), null]) assert.throws(() => validatePreviewPrompt(invalid));
+});
+
+test("saved settings persist across connections and stale saves cannot overwrite them", async (t) => {
+    const { history, connections, path } = await fixture(t);
+    const other = new History(path); connections.push(other);
+    const draft = defaultConfiguration();
+    draft.customInstructions = "Prefer concise bullet points.";
+    draft.capabilities.examples = true;
+    const baseline = other.revision();
+    const saved = history.saveConfiguration(draft, 0);
+    assert.equal(saved.revision, 1);
+    assert.deepEqual(other.configuration(), saved);
+    assert.notEqual(other.revision(), baseline);
+    assert.throws(() => other.saveConfiguration(defaultConfiguration(), 0), { statusCode: 409 });
+    assert.deepEqual(history.configuration(), saved);
+    assert.throws(() => other.saveConfiguration(draft, -1), { statusCode: 400 });
+    const reopened = new History(path); connections.push(reopened);
+    assert.deepEqual(reopened.configuration(), saved);
+    assert.equal(reopened.retention(), 30);
+});
+
+test("legacy databases migrate without inventing configuration for older records", async (t) => {
+    const { history, path, connections } = await fixture(t);
+    const id = history.begin({ sessionId: "a", prompt: "Older original" });
+    history.finish(id, { status: "enriched", enriched: "Older exact output" });
+    history.db.exec("ALTER TABLE records DROP COLUMN configuration_json; DROP TABLE enrichment_configuration;");
+    const reopened = new History(path); connections.push(reopened);
+    assert.equal(reopened.get(id).enriched, "Older exact output");
+    assert.equal(reopened.get(id).configuration, null);
+    assert.equal(reopened.get(id).instructionVersion, "detailed-v1");
+    assert.deepEqual(reopened.configuration(), { revision: 0, config: defaultConfiguration() });
+});
+
+test("submissions keep immutable snapshots while subsequent requests use newly saved settings", async (t) => {
+    const { history, record } = await fixture(t);
+    let release, started;
+    const pending = new Promise((resolve) => { release = resolve; });
+    const running = new Promise((resolve) => { started = resolve; });
+    const received = [];
+    const hook = createPromptHook({
+        isEnabled: () => true, readConfiguration: () => history.configuration(), record, notify: async () => {},
+        generate: async (prompt, config) => {
+            received.push(config);
+            if (prompt === "First") { started(); await pending; }
+            return `Improved ${prompt}`;
+        },
+    });
+    const first = hook({ prompt: "First", sessionId: "a" });
+    await running;
+    const draft = defaultConfiguration(); draft.customInstructions = "A later preference";
+    history.saveConfiguration(draft, 0);
+    release(); await first;
+    await hook({ prompt: "Second", sessionId: "a" });
+    assert.equal(received[0].customInstructions, "");
+    assert.equal(received[1].customInstructions, "A later preference");
+    const rows = history.list("a").records.map(({ id }) => history.get(id));
+    assert.equal(rows.find((row) => row.original === "First").configuration.revision, 0);
+    assert.equal(rows.find((row) => row.original === "Second").configuration.revision, 1);
+});
+
+test("configuration read failures preserve the original and do not break raw bypass", async () => {
+    const messages = [];
+    const hook = createPromptHook({
+        isEnabled: () => true,
+        readConfiguration: () => { throw new Error("Cannot read settings"); },
+        generate: () => assert.fail("Must not use an unknown configuration"),
+        notify: async (message) => messages.push(message),
+    });
+    assert.equal(await hook({ prompt: "Keep my request" }), undefined);
+    assert.match(messages[0], /original message unchanged.*Cannot read settings/);
+    assert.deepEqual(await hook({ prompt: "!raw Bypass still works" }), { modifiedPrompt: "Bypass still works" });
+});
+
+test("tool and draft previews use the shared generator without saving settings; failures retain their snapshot", async (t) => {
+    const { history, record } = await fixture(t);
+    const saved = defaultConfiguration(); saved.customInstructions = "Saved preference";
+    history.saveConfiguration(saved, 0);
+    const received = [];
+    const preview = createPreview({
+        history, record, generate: async (prompt, config) => {
+            received.push(config);
+            if (prompt === "fail") throw new Error("Model unavailable");
+            return config.customInstructions;
+        },
+    });
+    const tool = await preview({ sessionId: "a", prompt: "!raw verbatim preview" });
+    const draft = defaultConfiguration(); draft.customInstructions = "<script>Draft is text</script>";
+    const result = await preview({ sessionId: "a", prompt: "Sample", config: draft });
+    draft.customInstructions = "Changed after capture";
+    assert.equal(tool.enriched, "Saved preference");
+    assert.equal(result.enriched, "<script>Draft is text</script>");
+    assert.equal(result.configuration.revision, null);
+    assert.equal(history.configuration().revision, 1);
+    assert.equal(history.configuration().config.customInstructions, "Saved preference");
+    assert.equal(history.get(result.recordId).kind, "preview");
+    assert.equal(history.get(result.recordId).configuration.config.customInstructions, received[1].customInstructions);
+    await assert.rejects(preview({ sessionId: "a", prompt: "fail", config: draft }), /Model unavailable/);
+    const failed = history.list("a").records.map(({ id }) => history.get(id)).find((row) => row.status === "failed");
+    assert.equal(failed.configuration.config.customInstructions, "Changed after capture");
+});
+
+test("settings APIs authenticate, validate and reject stale saves; draft preview does not block configuration changes", async (t) => {
+    const { history, record } = await fixture(t);
+    let release, started, calls = 0;
+    const waiting = new Promise((resolve) => { release = resolve; });
+    const running = new Promise((resolve) => { started = resolve; });
+    const preview = createPreview({
+        history, record, generate: async (_prompt, config) => { calls++; started(); await waiting; return config.customInstructions; },
+    });
+    const server = await startHistoryServer({
+        history, currentSessionId: "a", catalog: async () => [],
+        preview: (input) => preview({ ...input, sessionId: "a" }),
+    });
+    t.after(() => server.close());
+    const url = new URL(server.url), headers = { "x-enricher-token": url.searchParams.get("token"), "Content-Type": "application/json" };
+    const post = (route, body, extraHeaders) => fetch(`${url.origin}/api/${route}`, {
+        method: "POST", headers: { ...headers, ...extraHeaders }, body: JSON.stringify(body),
+    });
+    assert.equal((await fetch(`${url.origin}/api/configuration`)).status, 403);
+    assert.equal((await post("configuration", {}, { Origin: "https://example.org" })).status, 403);
+    assert.equal((await post("configuration", { config: defaultConfiguration() })).status, 400);
+    assert.equal((await post("preview", { prompt: "Sample", config: {} })).status, 400);
+    const draft = defaultConfiguration(); draft.customInstructions = "Draft captured before save";
+    const request = post("preview", { prompt: "Sample", config: draft });
+    await running;
+    assert.equal((await post("preview", { prompt: "Second sample", config: draft })).status, 409);
+    const saved = await post("configuration", { config: defaultConfiguration(), expectedRevision: 0 });
+    assert.equal(saved.status, 200);
+    assert.equal((await post("configuration", { config: draft, expectedRevision: 0 })).status, 409);
+    release();
+    const response = await request;
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).enriched, "Draft captured before save");
+    assert.equal(calls, 1);
+    assert.equal(history.configuration().config.customInstructions, "");
+    const view = await (await fetch(`${url.origin}/api/view`, { headers })).json();
+    assert.equal(view.configuration.revision, 1);
+    assert.equal(view.record.configuration.revision, null);
+    const malformed = await fetch(`${url.origin}/api/configuration`, { method: "POST", headers, body: "{" });
+    assert.equal(malformed.status, 400);
+});
