@@ -36,7 +36,7 @@
           <div class="section-title">PROMPTS <span id="record-count"></span></div>
           <select id="kind" aria-label="Prompt type"><option value="all">All activity</option><option value="submission">Submitted prompts</option><option value="preview">Previews only</option></select>
           <nav id="record-list" aria-label="Prompt history"></nav>
-          <div class="pages"><button id="previous" disabled>Previous</button><span id="page"></span><button id="next" disabled>Next</button></div>
+          <div class="pages"><button id="previous" aria-label="Previous prompt" disabled>Previous</button><span id="page" role="status" aria-label="Prompt position"></span><button id="next" aria-label="Next prompt" disabled>Next</button></div>
         </section>
         <section class="comparison" aria-label="Prompt comparison">
           <div id="empty" class="empty"><h3>Select a prompt</h3><p>See exactly what you wrote and what the enricher generated.</p></div>

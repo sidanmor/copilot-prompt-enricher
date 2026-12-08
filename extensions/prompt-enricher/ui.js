@@ -9,6 +9,7 @@ let sessions = [], selectedSession, selectedRecord, record, page = 0, revision =
 let controller, viewVersion = "", pollTimer;
 let disposed = false;
 let sessionSignature = "", recordSignature = "", detailSignature = "";
+let currentList;
 let baseConfiguration, latestConfiguration, settingsDirty = false, settingsBusy = "", previewingSettings = false;
 const date = (value) => new Date(value).toLocaleString();
 function showError(error) { $("error").hidden = false; $("error").textContent = error.message; }
@@ -108,6 +109,7 @@ function renderDetail() {
     }
 }
 function renderRecords(list) {
+    currentList = list;
     $("record-count").textContent = list.total;
     const signature = JSON.stringify([list.records, selectedRecord]);
     if (signature !== recordSignature) {
@@ -120,21 +122,28 @@ function renderRecords(list) {
             },
         )));
     }
-    $("page").textContent = list.total ? `${page + 1} / ${Math.ceil(list.total / list.pageSize)}` : "0 / 0";
-    $("previous").disabled = page === 0;
-    $("next").disabled = (page + 1) * list.pageSize >= list.total;
+    updatePromptNavigation();
 }
-async function refresh({ forceCatalog = false } = {}) {
+function updatePromptNavigation() {
+    const index = currentList?.records.findIndex((item) => item.id === selectedRecord) ?? -1;
+    const position = index < 0 ? -1 : currentList.page * currentList.pageSize + index;
+    const total = currentList?.total || 0;
+    $("page").textContent = `${position + 1} / ${total}`;
+    $("previous").disabled = !!controller || position <= 0;
+    $("next").disabled = !!controller || position < 0 || position + 1 >= total;
+}
+async function refresh({ forceCatalog = false, direction = "" } = {}) {
     const current = ++revision;
     controller?.abort();
     const request = new AbortController();
     controller = request;
+    updatePromptNavigation();
     $("refresh").textContent = "Refreshing...";
     $("refresh").setAttribute("aria-busy", "true");
     try {
         const query = new URLSearchParams({
             sessionId: selectedSession || "", recordId: selectedRecord || "",
-            page: String(page), kind: $("kind").value, refreshCatalog: String(forceCatalog),
+            page: String(page), kind: $("kind").value, refreshCatalog: String(forceCatalog), direction,
         });
         const data = await api(`api/view?${query}`, undefined, request.signal);
         if (current !== revision) return;
@@ -157,6 +166,7 @@ async function refresh({ forceCatalog = false } = {}) {
     } finally {
         if (current === revision) {
             controller = null;
+            updatePromptNavigation();
             $("refresh").textContent = "Refresh";
             $("refresh").setAttribute("aria-busy", "false");
         }
@@ -307,7 +317,9 @@ $("recorded-only").addEventListener("change", renderSessions);
 $("refresh").addEventListener("click", () => refresh({ forceCatalog: true }));
 $("show-diff").addEventListener("change", renderDetail);
 $("kind").addEventListener("change", () => { page = 0; selectedRecord = null; refresh(); });
-for (const [id, delta] of [["previous", -1], ["next", 1]]) $(id).addEventListener("click", () => { page += delta; selectedRecord = null; refresh(); });
+for (const id of ["previous", "next"]) $(id).addEventListener("click", () => {
+    if (!$(id).disabled) refresh({ direction: id });
+});
 for (const [id, field] of [["copy-original", "original"], ["copy-enriched", "enriched"]]) {
     $(id).addEventListener("click", async () => {
         try { await navigator.clipboard.writeText(record[field]); $("copy-result").textContent = "Copied."; }

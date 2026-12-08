@@ -281,7 +281,11 @@ remains available. No transcripts or worker-session history are imported.
 500 ms while visible and idle; it requests a full view only when the revision
 changes or the user navigates/refreshes. History requests have a ten-second timeout.
 Obsolete view requests are aborted and revision checks suppress stale responses.
-Lists have 25 records per page; the session list displays at most 150 matches
+Lists load 25 records at a time. Previous/Next selects adjacent prompts across
+those boundaries; the counter shows the selected prompt's position in the
+filtered total. `/api/view` accepts `direction=previous|next` and anchors selection
+to the supplied record ID, so new arrivals do not cause duplicate navigation.
+The session list displays at most 150 matches
 with search to narrow them. [`diff.mjs`](../extensions/prompt-enricher/diff.mjs)
 compares lines locally, declining inputs over 300 lines each.
 

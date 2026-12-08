@@ -152,6 +152,9 @@ side by side on wide screens and stack in narrow panels. Colors follow the app
 theme, with light/dark system defaults when viewed outside the app.
 **Recorded sessions only** is checked by default. Uncheck it to include sessions
 without recorded prompt pairs.
+**Previous** and **Next** select the adjacent prompt, including across the
+25-item list boundaries. The counter shows the selected prompt's position out of
+the filtered total, not a page number.
 It records even when
 closed. Session metadata loads in the background; idle refreshes check a cheap
 revision rather than repeatedly rebuilding the entire view.

@@ -115,6 +115,14 @@ export class History {
         return { records, total, page, pageSize: 25 };
     }
 
+    position(record, kind = "all") {
+        if (!["all", "submission", "preview"].includes(kind)) throw new Error("Invalid history filter.");
+        const filter = kind === "all" ? "" : " AND kind=?";
+        return this.db.prepare(`SELECT COUNT(*) AS position FROM records
+            WHERE session_id=? AND (started_at>? OR (started_at=? AND id>?))${filter}`)
+            .get(record.sessionId, record.startedAt, record.startedAt, record.id, ...(kind === "all" ? [] : [kind])).position;
+    }
+
     get(id) {
         const record = this.db.prepare(`SELECT id, session_id AS sessionId, kind, original, enriched, status,
             started_at AS startedAt, finished_at AS finishedAt, duration_ms AS durationMs,

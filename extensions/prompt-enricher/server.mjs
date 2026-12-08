@@ -90,14 +90,34 @@ export async function startHistoryServer({ history, currentSessionId, catalog, p
                 const snapshot = sessionSnapshot(url.searchParams.get("refreshCatalog") === "true");
                 const sessionId = url.searchParams.get("sessionId") || currentSessionId;
                 const kind = url.searchParams.get("kind") || "all";
-                let list = history.list(sessionId, Number(url.searchParams.get("page") || 0), kind);
-                if (list.page > 0 && !list.records.length) {
-                    list = history.list(sessionId, Math.max(0, Math.ceil(list.total / list.pageSize) - 1), kind);
-                }
-                const recordId = url.searchParams.get("recordId");
-                let record = recordId ? history.get(recordId) : null;
-                if (!record || record.sessionId !== sessionId || (kind !== "all" && record.kind !== kind)) {
-                    record = list.records[0] ? history.get(list.records[0].id) : null;
+                const direction = url.searchParams.get("direction") || "";
+                if (!["", "previous", "next"].includes(direction)) return json(400, { error: "Invalid prompt navigation direction." });
+                let list, record;
+                history.maintain();
+                // Keep the selected prompt, its rank, and its page in one read snapshot.
+                history.db.exec("BEGIN");
+                try {
+                    list = history.list(sessionId, Number(url.searchParams.get("page") || 0), kind);
+                    if (list.page > 0 && !list.records.length) {
+                        list = history.list(sessionId, Math.max(0, Math.ceil(list.total / list.pageSize) - 1), kind);
+                    }
+                    const recordId = url.searchParams.get("recordId");
+                    record = recordId ? history.get(recordId) : null;
+                    if (record && record.sessionId === sessionId && (kind === "all" || record.kind === kind)) {
+                        const offset = direction === "previous" ? -1 : direction === "next" ? 1 : 0;
+                        const position = Math.max(0, Math.min(list.total - 1, history.position(record, kind) + offset));
+                        const recordPage = Math.floor(position / list.pageSize);
+                        if (recordPage !== list.page) list = history.list(sessionId, recordPage, kind);
+                        if (direction) {
+                            const target = list.records[position % list.pageSize];
+                            record = target ? history.get(target.id) : null;
+                        }
+                    } else record = null;
+                    if (!record) {
+                        record = list.records[0] ? history.get(list.records[0].id) : null;
+                    }
+                } finally {
+                    history.db.exec("ROLLBACK");
                 }
                 return json(200, { ...snapshot, sessionId, list, record, version, configuration: history.configuration() });
             }

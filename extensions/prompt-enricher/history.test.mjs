@@ -258,6 +258,73 @@ test("combined view keeps session, filter, pagination, and selected prompt consi
     assert.equal(cleared.list.total, 0);
 });
 
+test("prompt navigation crosses filtered pages, respects boundaries, and stays anchored when records arrive", async (t) => {
+    const { history, connections, path } = await fixture(t);
+    const records = [];
+    const startedAt = Date.now();
+    for (let i = 0; i < 90; i++) {
+        const kind = i % 3 === 0 ? "preview" : "submission";
+        const id = history.begin({ sessionId: "a", prompt: `Prompt ${i}`, kind });
+        history.db.prepare("UPDATE records SET started_at=? WHERE id=?").run(startedAt + i, id);
+        records.unshift({ id, kind });
+    }
+    history.begin({ sessionId: "b", prompt: "Another session" });
+    const server = await startHistoryServer({ history, currentSessionId: "a", catalog: async () => [] });
+    t.after(() => server.close());
+    const url = new URL(server.url), headers = { "x-enricher-token": url.searchParams.get("token") };
+    const read = async (recordId, direction = "", kind = "all") => {
+        const query = new URLSearchParams({ sessionId: "a", recordId, direction, kind });
+        const response = await fetch(`${url.origin}/api/view?${query}`, { headers });
+        assert.equal(response.status, 200);
+        return response.json();
+    };
+    assert.equal((await read(records[0].id, "next")).record.id, records[1].id);
+    assert.equal((await read(records[0].id, "previous")).record.id, records[0].id);
+    assert.equal((await read(records.at(-1).id, "next")).record.id, records.at(-1).id);
+    const nextPage = await read(records[24].id, "next");
+    assert.equal(nextPage.record.id, records[25].id);
+    assert.equal(nextPage.list.page, 1);
+    assert.equal(nextPage.list.records[0].id, nextPage.record.id);
+    const previousPage = await read(records[25].id, "previous");
+    assert.equal(previousPage.record.id, records[24].id);
+    assert.equal(previousPage.list.page, 0);
+    const previews = records.filter((record) => record.kind === "preview");
+    const filtered = await read(previews[24].id, "next", "preview");
+    assert.equal(filtered.record.id, previews[25].id);
+    assert.equal(filtered.list.page, 1);
+    assert.equal(filtered.list.total, 30);
+    assert.equal((await read(previews[25].id, "previous", "preview")).record.id, previews[24].id);
+    const newest = history.begin({ sessionId: "a", prompt: "New arrival" });
+    history.db.prepare("UPDATE records SET started_at=? WHERE id=?").run(startedAt + 100, newest);
+    assert.equal((await read(records[24].id, "next")).record.id, records[25].id);
+    const refreshed = await read(records[24].id);
+    assert.equal(refreshed.record.id, records[24].id);
+    assert.equal(refreshed.list.page, 1);
+    assert.equal(refreshed.list.records[0].id, records[24].id);
+    const tied = [history.begin({ sessionId: "a", prompt: "Same time A" }), history.begin({ sessionId: "a", prompt: "Same time B" })].sort().reverse();
+    for (const id of tied) history.db.prepare("UPDATE records SET started_at=? WHERE id=?").run(startedAt + 200, id);
+    assert.equal((await read(tied[0], "next")).record.id, tied[1]);
+    assert.equal((await read(tied[1], "previous")).record.id, tied[0]);
+    const boundary = history.list("a").records[24].id;
+    const adjacent = history.list("a", 1).records[0].id;
+    const other = new History(path);
+    connections.push(other);
+    const position = history.position.bind(history);
+    let inserted = false;
+    history.position = (record, kind) => {
+        const index = position(record, kind);
+        if (!inserted) {
+            inserted = true;
+            const id = other.begin({ sessionId: "a", prompt: "Arrived during navigation" });
+            other.db.prepare("UPDATE records SET started_at=? WHERE id=?").run(startedAt + 300, id);
+        }
+        return index;
+    };
+    assert.equal((await read(boundary, "next")).record.id, adjacent);
+    const invalid = await fetch(`${url.origin}/api/view?direction=sideways`, { headers });
+    assert.equal(invalid.status, 400);
+});
+
 test("a completion arriving during view assembly cannot be lost by the version check", async (t) => {
     const { history, connections, path } = await fixture(t);
     const other = new History(path);
