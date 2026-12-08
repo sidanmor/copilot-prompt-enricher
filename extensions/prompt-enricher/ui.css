@@ -55,7 +55,7 @@ p { margin: 4px 0 0; color: var(--muted); }
 .sessions > .check { padding: 0 4px; }
 nav { display: flex; flex-direction: column; gap: 6px; overflow: auto; padding: 3px; margin: -3px; }
 #session-list { max-height: 55vh; }
-nav button { position: relative; text-align: left; border: 1px solid transparent; background: transparent; padding: 12px; width: 100%; min-width: 0; font-weight: 400; }
+nav button { position: relative; flex-shrink: 0; text-align: left; border: 1px solid transparent; background: transparent; padding: 12px; width: 100%; min-width: 0; font-weight: 400; }
 nav button:hover:not(:disabled) { border-color: var(--border); }
 nav button[aria-current=true], nav button[aria-current=true]:hover { background: var(--selected); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
 nav button[aria-current=true]::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; background: var(--accent); border-radius: 3px; }
