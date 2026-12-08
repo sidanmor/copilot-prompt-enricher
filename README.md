@@ -128,7 +128,10 @@ resets to **on** when the extension reloads. Disable the plugin to turn it off
 across sessions.
 
 The canvas shows session names, submissions/previews, original and improved text,
-status, duration, copy buttons, and a bounded line diff. It records even when
+status, duration, copy buttons, and a bounded line diff. Readable prompt cards sit
+side by side on wide screens and stack in narrow panels. Colors follow the app
+theme, with light/dark system defaults when viewed outside the app.
+It records even when
 closed. Session metadata loads in the background; idle refreshes check a cheap
 revision rather than repeatedly rebuilding the entire view.
 

@@ -9,7 +9,7 @@
 </head>
 <body>
   <header>
-    <div class="heading"><div class="mark" aria-hidden="true">PE</div><div><h1>Prompt Enricher</h1><p>Your words. Clearer context. Full visibility.</p></div></div>
+    <div class="heading"><div class="mark" aria-hidden="true">PE</div><div><h1>Prompt Enricher</h1><p>A clearer prompt. Still your intent.</p></div></div>
     <div class="live"><span></span><span id="sync-status">Local history</span><button id="refresh" title="Refresh history">Refresh</button></div>
   </header>
   <div id="error" role="alert" hidden></div>
@@ -39,10 +39,10 @@
           <div id="detail" hidden>
             <div class="detail-heading"><span id="status" class="badge"></span><span id="record-meta"></span><label class="check"><input id="show-diff" type="checkbox"> Show line diff</label></div>
             <div class="pair">
-              <article><div class="panel-heading"><h3>Original prompt</h3><button id="copy-original">Copy</button></div><pre id="original"></pre></article>
-              <article class="enriched"><div class="panel-heading"><h3>Enriched context</h3><button id="copy-enriched">Copy</button></div><pre id="enriched"></pre></article>
+              <article><div class="panel-heading"><div><h3>Original prompt</h3><p>Your words, unchanged</p></div><button id="copy-original" aria-label="Copy original prompt">Copy</button></div><pre id="original"></pre></article>
+              <article class="enriched"><div class="panel-heading"><div><h3>Enriched context</h3><p>Added clarity, same intent</p></div><button id="copy-enriched" aria-label="Copy enriched context">Copy</button></div><pre id="enriched"></pre></article>
             </div>
-            <p class="advisory">Additional context, not a replacement. Your original prompt and restrictions take precedence. Recording an enrichment does not confirm the main Copilot turn completed.</p>
+            <div class="advisory">Your original prompt and restrictions always take precedence.<details><summary>About this context</summary><p>Enrichment adds guidance; it does not replace your message. Recording an enrichment does not confirm the main Copilot turn completed.</p></details></div>
             <pre id="diff" hidden aria-label="Line differences"></pre>
             <p id="copy-result" role="status"></p>
           </div>

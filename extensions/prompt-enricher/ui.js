@@ -23,6 +23,7 @@ async function api(path, body, signal) {
 function button(title, subtitle, active, action) {
     const node = document.createElement("button");
     node.type = "button";
+    node.title = title;
     node.setAttribute("aria-current", String(active));
     const strong = document.createElement("strong"), small = document.createElement("small");
     strong.textContent = title;
@@ -54,7 +55,7 @@ function renderSessions() {
     }
     const selected = sessions.find((s) => s.id === selectedSession);
     $("session-name").textContent = selected?.name || "Session";
-    $("session-note").textContent = selected?.count ? "Live recording / checks for changes every 0.5 seconds" : "No recorded pairs. Older history is not reconstructed; this session may not have recording enabled.";
+    $("session-note").textContent = selected?.count ? "Original prompts and their enriched context. Updates automatically." : "No recorded pairs. Older history is not reconstructed; this session may not have recording enabled.";
     $("clear").disabled = !selected?.count;
 }
 function renderDetail() {
@@ -66,7 +67,8 @@ function renderDetail() {
     if (!record) return;
     $("status").textContent = record.status;
     $("status").dataset.status = record.status;
-    $("record-meta").textContent = `${date(record.startedAt)} / ${record.kind}${record.durationMs === null ? "" : ` / ${(record.durationMs / 1000).toFixed(1)}s`} / ${record.instructionVersion}`;
+    $("record-meta").textContent = `${date(record.startedAt)} / ${record.kind}${record.durationMs === null ? "" : ` / ${(record.durationMs / 1000).toFixed(1)}s`}`;
+    $("record-meta").title = `Instruction version: ${record.instructionVersion}`;
     $("original").textContent = record.original;
     const absent = {
         enriching: "Enrichment in progress...",
