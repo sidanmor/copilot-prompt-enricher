@@ -7,6 +7,22 @@ Your original request stays intact. An isolated Copilot model call adds a cleare
 more detailed, structured prompt as **advisory context**, not replacement
 instructions or permission to do extra work.
 
+## Watch the one-minute demo
+
+See how to install the plugin, open the canvas, and compare two original requests
+with their improved prompts: explaining code and planning a login-bug fix.
+
+https://github.com/user-attachments/assets/878e5763-6ad1-4c8c-9401-c399a1858e52
+
+**Turn sound on** for Andrew's US English narration
+(`en-US-AndrewMultilingualNeural`). The 59-second video includes on-screen English
+captions; use fullscreen to read the prompt comparisons.
+[Download the MP4](docs/videos/prompt-enricher-demo.mp4) or
+[download English captions](docs/videos/prompt-enricher-demo.en.vtt).
+
+*Recorded canvas views use the illustrative examples below, not private session
+history or a timed live model call. AI-generated wording and timing vary.*
+
 ## See it in action
 
 Open `/enricher ui` to compare your original prompt with the improved advisory

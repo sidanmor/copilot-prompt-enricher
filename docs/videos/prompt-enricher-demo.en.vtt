@@ -1,0 +1,27 @@
+WEBVTT
+
+00:00:00.160 --> 00:00:08.300
+Meet Prompt Enricher for the GitHub Copilot app. Turn a short request into clearer guidance,
+while keeping your original intent.
+
+00:00:08.910 --> 00:00:17.570
+Install the plugin and restart your local session. Enrichment runs automatically. Open slash
+enricher U I to compare the results.
+
+00:00:18.202 --> 00:00:22.692
+First, write: Explain this function. Do not edit any files.
+
+00:00:23.327 --> 00:00:31.607
+The improved prompt asks for purpose, inputs, return value, and edge cases. The no-edit
+restriction stays intact.
+
+00:00:32.243 --> 00:00:36.273
+Next: Help me plan a fix for the login bug. Don't change code yet.
+
+00:00:36.910 --> 00:00:46.770
+The improved prompt separates facts from hypotheses, outlines an investigation, and asks for
+tests. Planning stays planning; it doesn't authorize code changes.
+
+00:00:47.410 --> 00:00:59.000
+Compare or copy either version in the canvas. Your original request still reaches Copilot;
+enrichment is extra guidance. These example outputs are illustrative.
