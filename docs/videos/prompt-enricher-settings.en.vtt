@@ -1,0 +1,101 @@
+WEBVTT
+
+1
+00:00:00.100 --> 00:00:03.256
+Make Prompt Enricher work the way you prefer.
+
+2
+00:00:03.256 --> 00:00:07.944
+In Copilot, run slash enricher, space, U I. Then choose Settings.
+
+3
+00:00:08.694 --> 00:00:10.717
+Six core improvements start on.
+
+4
+00:00:10.717 --> 00:00:14.306
+Examples, trade-offs, and extra verification start off.
+
+5
+00:00:14.306 --> 00:00:17.378
+Your original request always takes priority.
+
+6
+00:00:18.128 --> 00:00:21.525
+For this example, uncheck Expand useful detail.
+
+7
+00:00:21.525 --> 00:00:27.580
+Then enable verification and edge cases. These changes are still an unsaved draft.
+
+8
+00:00:28.330 --> 00:00:30.338
+Add your editing preferences here.
+
+9
+00:00:30.338 --> 00:00:36.065
+We ask for plain language, three short bullet points, and an explicit no-code-change restriction.
+
+10
+00:00:36.065 --> 00:00:37.446
+Never enter secrets.
+
+11
+00:00:38.146 --> 00:00:40.763
+Under Try your current draft, enter a sample.
+
+12
+00:00:40.763 --> 00:00:44.236
+We will plan a login bug fix, without changing code.
+
+13
+00:00:44.796 --> 00:00:46.353
+Click Preview enrichment.
+
+14
+00:00:46.353 --> 00:00:50.472
+Compare both texts and check that the restriction is preserved.
+
+15
+00:00:50.472 --> 00:00:56.065
+Preview uses Copilot model usage, but saves no settings and submits no task.
+
+16
+00:00:56.630 --> 00:00:59.818
+Click Save changes and wait for Saved revision.
+
+17
+00:00:59.818 --> 00:01:04.830
+Preferences apply to future requests in enabled local sessions on this device.
+
+18
+00:01:04.830 --> 00:01:07.673
+Running requests keep their captured settings.
+
+19
+00:01:08.224 --> 00:01:10.579
+Changed your mind about an unsaved edit?
+
+20
+00:01:10.579 --> 00:01:16.017
+Discard changes reloads the latest saved settings. Confirm when prompted.
+
+21
+00:01:16.578 --> 00:01:19.326
+Restore defaults changes only the draft.
+
+22
+00:01:19.326 --> 00:01:24.204
+Click Save changes to apply those defaults, or Discard changes to cancel.
+
+23
+00:01:24.764 --> 00:01:28.512
+In History, open a record and expand Settings used.
+
+24
+00:01:28.512 --> 00:01:32.440
+This preview keeps its earlier draft, even after resetting.
+
+25
+00:01:32.440 --> 00:01:37.200
+Choose, preview, then save. Your original prompt stays intact.
