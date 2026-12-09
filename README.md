@@ -16,13 +16,10 @@ and planning a login-bug fix.
 
 https://github.com/user-attachments/assets/878e5763-6ad1-4c8c-9401-c399a1858e52
 
-59 seconds, with English captions. **Turn sound on** for Andrew's US English
-narration (`en-US-AndrewMultilingualNeural`); use fullscreen for prompt comparisons.
-[Download MP4](docs/videos/prompt-enricher-demo.mp4) |
-[English captions](docs/videos/prompt-enricher-demo.en.vtt)
+Demo uses illustrative prompts. Actual results and response times vary.
 
-*Uses illustrative prompts, not private history or a timed live model call.
-Actual wording and timing vary.*
+[Download video](docs/videos/prompt-enricher-demo.mp4) |
+[English captions](docs/videos/prompt-enricher-demo.en.vtt)
 
 ## See it in action
 
