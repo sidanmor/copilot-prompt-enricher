@@ -10,14 +10,11 @@
 <body>
   <header>
     <div class="heading"><div class="mark" aria-hidden="true">PE</div><div><h1>Prompt Enricher</h1><p>A clearer prompt. Still your intent.</p></div></div>
-    <nav class="tabs" role="tablist" aria-label="Prompt Enricher views">
-      <button id="history-tab" type="button" role="tab" aria-selected="true" aria-controls="history-panel">History</button>
-      <button id="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="settings-panel" tabindex="-1">Settings</button>
-    </nav>
+    <button id="settings-toggle" type="button" aria-expanded="false" aria-controls="settings-panel">Settings</button>
     <div class="live"><span></span><span id="sync-status">Local history</span><button id="refresh" title="Refresh history">Refresh</button></div>
   </header>
   <div id="error" role="alert" hidden></div>
-  <div id="history-panel" class="layout" role="tabpanel" aria-labelledby="history-tab">
+  <div id="history-panel" class="layout">
     <aside class="sessions">
       <div class="section-title">SESSIONS <span id="session-count"></span></div>
       <input id="search" type="search" placeholder="Find a session..." aria-label="Find a session">
@@ -59,9 +56,10 @@
       </div>
     </main>
   </div>
-  <section id="settings-panel" role="tabpanel" aria-labelledby="settings-tab" hidden>
+  <section id="settings-panel" aria-labelledby="settings-heading" hidden>
     <div class="settings-content">
-      <div class="settings-heading"><h2>Enrichment settings</h2><span id="settings-state" role="status">Loading settings...</span></div>
+      <button id="back-to-history" type="button">Back to history</button>
+      <div class="settings-heading"><h2 id="settings-heading">Enrichment settings</h2><span id="settings-state" role="status">Loading settings...</span></div>
       <p>Applies to all enabled local sessions on this device. Save affects future requests, not prompts already running. Session on/off controls are unchanged.</p>
       <div id="settings-error" class="settings-error" role="alert" hidden></div>
       <form id="settings-form">

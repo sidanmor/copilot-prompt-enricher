@@ -282,23 +282,14 @@ $("preview-settings").addEventListener("click", async () => {
         $("preview-state").textContent = "Preview failed. Your saved settings and main session are unchanged.";
     } finally { previewingSettings = false; updateSettingsState(); }
 });
-function selectTab(name) {
-    for (const tab of ["history", "settings"]) {
-        const active = name === tab;
-        $(`${tab}-tab`).setAttribute("aria-selected", String(active));
-        $(`${tab}-tab`).tabIndex = active ? 0 : -1;
-        $(`${tab}-panel`).hidden = !active;
-    }
+function showSettings(open) {
+    $("settings-toggle").setAttribute("aria-expanded", String(open));
+    $("history-panel").hidden = open;
+    $("settings-panel").hidden = !open;
+    $(open ? "back-to-history" : "settings-toggle").focus();
 }
-for (const name of ["history", "settings"]) {
-    $(`${name}-tab`).addEventListener("click", () => selectTab(name));
-    $(`${name}-tab`).addEventListener("keydown", (event) => {
-        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-        event.preventDefault();
-        const target = event.key === "Home" ? "history" : event.key === "End" ? "settings" : name === "history" ? "settings" : "history";
-        selectTab(target); $(`${target}-tab`).focus();
-    });
-}
+$("settings-toggle").addEventListener("click", () => showSettings($("settings-panel").hidden));
+$("back-to-history").addEventListener("click", () => showSettings(false));
 addEventListener("beforeunload", (event) => {
     if (settingsDirty) { event.preventDefault(); event.returnValue = ""; }
 });

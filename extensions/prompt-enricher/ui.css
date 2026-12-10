@@ -102,10 +102,10 @@ pre { margin: 0; padding: 20px; white-space: pre-wrap; overflow-wrap: anywhere; 
 .removed { background: var(--true-color-red-muted, #ffebe9); color: var(--text-color-default, #1f2328); }
 #copy-result { font-size: 12px; }
 #error { padding: 12px 24px; color: var(--danger); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
-.tabs { flex-direction: row; gap: 4px; overflow: visible; padding: 4px; margin: 0 0 0 auto; border: 1px solid var(--border); border-radius: 12px; background: var(--subtle); }
-.tabs button { width: auto; padding: 8px 20px; text-align: center; font-weight: 600; border-bottom-width: 3px; }
-.tabs button[aria-selected=true], .tabs button[aria-selected=true]:hover { color: var(--accent); background: var(--selected); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); border-bottom-color: var(--accent); }
+#settings-toggle { margin-left: auto; font-weight: 600; }
+#settings-toggle[aria-expanded=true] { color: var(--accent); background: var(--selected); border-color: var(--accent); }
 .settings-content { max-width: 1040px; margin: 0 auto; padding: 28px 32px 48px; }
+#back-to-history { margin-bottom: 16px; }
 .settings-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 #settings-state { font-size: 12px; color: var(--muted); }
 .settings-error { border: 1px solid var(--danger); border-radius: 8px; padding: 12px; margin-top: 16px; color: var(--danger); overflow-wrap: anywhere; }
@@ -145,8 +145,6 @@ textarea { display: block; width: 100%; margin-top: 8px; padding: 12px; border: 
     .comparison { padding: 20px; }
 }
 @media (max-width: 850px) {
-    .tabs { order: 3; flex-basis: 100%; margin-left: 0; }
-    .tabs button { flex: 1; }
     .layout { grid-template-columns: 180px minmax(0, 1fr); }
     .workspace { grid-template-columns: 1fr; }
     .history { border-right: 0; border-bottom: 1px solid var(--border); padding: 20px; }

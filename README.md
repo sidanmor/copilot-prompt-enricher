@@ -128,8 +128,8 @@ and hooks. The plugin reuses existing local history without uploading it.
 Blank messages and slash commands make no model call. Enrichment resets to **on**
 when the extension reloads; disable the plugin to turn it off across sessions.
 
-Use the persistent top bar to switch between **History** and **Settings**.
-The active view is highlighted, and navigation stays visible while you scroll.
+History opens by default. Use **Settings** in the top bar to customize enrichment,
+then **Back to history** to return. The Settings button stays visible while scrolling.
 
 In **History**:
 
@@ -150,7 +150,7 @@ preview a sample separately if you want to inspect enrichment before using it.
 3. Under **Try your current draft**, enter a **Sample prompt** and click
    **Preview enrichment**. Compare the original and result.
 4. Click **Save changes** and wait for **Saved revision**. Closing the panel or
-   switching tabs does not save.
+   returning to history does not save.
 
 For shorter prompts with useful checks, uncheck **Expand useful detail** and
 check **Emphasize verification and edge cases**. Try these additional instructions:
