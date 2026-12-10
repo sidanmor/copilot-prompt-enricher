@@ -10,6 +10,7 @@ let controller, viewVersion = "", pollTimer;
 let disposed = false;
 let sessionSignature = "", recordSignature = "", detailSignature = "";
 let currentList;
+let preferredSessionWidth;
 let baseConfiguration, latestConfiguration, settingsDirty = false, settingsBusy = "", previewingSettings = false;
 const date = (value) => new Date(value).toLocaleString();
 function showError(error) { $("error").hidden = false; $("error").textContent = error.message; }
@@ -290,6 +291,22 @@ function showSettings(open) {
 }
 $("settings-toggle").addEventListener("click", () => showSettings($("settings-panel").hidden));
 $("back-to-history").addEventListener("click", () => showSettings(false));
+function resizeSessionList() {
+    const slider = $("session-width");
+    slider.max = String(Math.max(Number(slider.min), Math.min(420, Math.floor(innerWidth * 0.45))));
+    const defaultWidth = matchMedia("(max-width: 850px)").matches ? 180 : 208;
+    const width = Math.min(Number(slider.max), preferredSessionWidth ?? defaultWidth);
+    slider.value = String(width);
+    slider.setAttribute("aria-valuetext", `${width} pixels`);
+    $("session-width-value").value = `${width} px`;
+    document.documentElement.style.setProperty("--sessions-width", `${width}px`);
+}
+$("session-width").addEventListener("input", () => {
+    preferredSessionWidth = Number($("session-width").value);
+    resizeSessionList();
+});
+addEventListener("resize", resizeSessionList);
+resizeSessionList();
 addEventListener("beforeunload", (event) => {
     if (settingsDirty) { event.preventDefault(); event.returnValue = ""; }
 });

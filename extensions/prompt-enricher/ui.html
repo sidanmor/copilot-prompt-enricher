@@ -19,6 +19,10 @@
       <div class="section-title">SESSIONS <span id="session-count"></span></div>
       <input id="search" type="search" placeholder="Find a session..." aria-label="Find a session">
       <label class="check"><input id="recorded-only" type="checkbox" checked> Recorded sessions only</label>
+      <div class="session-sizing">
+        <div><label for="session-width">List width</label><output id="session-width-value" for="session-width">208 px</output></div>
+        <input id="session-width" type="range" min="180" max="420" value="208" aria-label="Sessions list width">
+      </div>
       <nav id="session-list" aria-label="Sessions"></nav>
       <footer>
         <label for="retention">Keep history</label>

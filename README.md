@@ -134,6 +134,8 @@ then **Back to history** to return. The Settings button stays visible while scro
 In **History**:
 
 - **Recorded sessions only** starts checked. Uncheck it to show unrecorded sessions.
+- Drag **List width** above the Sessions list to show more of each title.
+  The slider is hidden in narrow panels, where Sessions uses the full width.
 - **Previous** / **Next** select adjacent prompts across 25-item list boundaries.
   The counter shows prompt position / filtered total, not page number.
 - Each record shows original and improved text, status, duration, copy buttons,
