@@ -128,6 +128,9 @@ and hooks. The plugin reuses existing local history without uploading it.
 Blank messages and slash commands make no model call. Enrichment resets to **on**
 when the extension reloads; disable the plugin to turn it off across sessions.
 
+Use the persistent top bar to switch between **History** and **Settings**.
+The active view is highlighted, and navigation stays visible while you scroll.
+
 In **History**:
 
 - **Recorded sessions only** starts checked. Uncheck it to show unrecorded sessions.
