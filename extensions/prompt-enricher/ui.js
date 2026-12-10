@@ -12,6 +12,7 @@ let sessionSignature = "", recordSignature = "", detailSignature = "";
 let currentList;
 let preferredSessionWidth;
 let baseConfiguration, latestConfiguration, settingsDirty = false, settingsBusy = "", previewingSettings = false;
+let availableModels = [], modelsLoaded = false, modelsLoading = false;
 const date = (value) => new Date(value).toLocaleString();
 function showError(error) { $("error").hidden = false; $("error").textContent = error.message; }
 async function api(path, body, signal, timeout = 10000) {
@@ -85,6 +86,7 @@ function renderDetail() {
     $("record-settings-text").hidden = !snapshot;
     $("record-settings-text").textContent = snapshot
         ? [...CAPABILITIES.map(({ id, label }) => `${snapshot.config.capabilities[id] ? "On" : "Off"}: ${label}`),
+            "", `Enrichment model: ${snapshot.config.model ?? "auto (legacy default)"}`,
             "", "Additional instructions:", snapshot.config.customInstructions || "(none)"].join("\n")
         : "";
     const absent = {
@@ -175,12 +177,14 @@ async function refresh({ forceCatalog = false, direction = "" } = {}) {
 }
 function readDraft() {
     return {
-        schemaVersion: 1,
+        schemaVersion: 2,
+        model: $("enrichment-model").value,
         capabilities: Object.fromEntries(CAPABILITIES.map(({ id }) => [id, $(`capability-${id}`).checked])),
         customInstructions: $("custom-instructions").value,
     };
 }
 function writeDraft(config) {
+    renderModelOptions(config.model);
     for (const { id } of CAPABILITIES) $(`capability-${id}`).checked = config.capabilities[id];
     $("custom-instructions").value = config.customInstructions;
 }
@@ -196,6 +200,7 @@ function updateSettingsState() {
     $("save-settings").disabled = !settingsDirty || busy || conflict;
     $("discard-settings").disabled = !baseConfiguration || busy || (!settingsDirty && !conflict);
     $("reset-settings").disabled = !baseConfiguration || busy;
+    $("refresh-models").disabled = !baseConfiguration || busy || modelsLoading;
     $("preview-settings").disabled = !baseConfiguration || previewingSettings || busy || !$("sample-prompt").value.trim();
     $("custom-count").textContent = `${$("custom-instructions").value.length} / ${CUSTOM_INSTRUCTIONS_LIMIT}`;
     if (baseConfiguration) {
@@ -213,6 +218,38 @@ function showSettingsError(error) {
     $("settings-error").textContent = error.message;
     $("settings-error").hidden = false;
 }
+function renderModelOptions(model) {
+    const options = [new Option("Auto (default)", "auto"),
+        ...availableModels.map((item) => new Option(`${item.name} (${item.id})`, item.id))];
+    if (!options.some((option) => option.value === model)) options.push(new Option(`${model} (not in current list)`, model));
+    $("enrichment-model").replaceChildren(...options);
+    $("enrichment-model").value = model;
+    $("model-notice").hidden = !modelsLoaded || model === "auto" || availableModels.some((item) => item.id === model);
+}
+async function loadModels() {
+    if (modelsLoading) return;
+    modelsLoading = true;
+    $("models-error").hidden = true;
+    $("models-state").textContent = "Loading models from the signed-in CLI account...";
+    updateSettingsState();
+    try {
+        const data = await api("api/models", undefined, undefined, 20000);
+        availableModels = data.models;
+        modelsLoaded = true;
+        renderModelOptions($("enrichment-model").value);
+        $("models-state").textContent = availableModels.length
+            ? `${availableModels.length} models loaded from the signed-in CLI account.`
+            : "No additional models returned. Auto remains available.";
+    } catch (error) {
+        $("models-error").textContent = `Could not load models: ${error.message}`;
+        $("models-error").hidden = false;
+        $("models-state").textContent = "Your model choice is unchanged. Use Refresh models to retry.";
+    } finally {
+        modelsLoading = false;
+        updateSettingsState();
+    }
+}
+$("refresh-models").addEventListener("click", loadModels);
 for (const item of CAPABILITIES) {
     const label = document.createElement("label");
     label.className = "capability";
@@ -288,6 +325,7 @@ function showSettings(open) {
     $("history-panel").hidden = open;
     $("settings-panel").hidden = !open;
     $(open ? "back-to-history" : "settings-toggle").focus();
+    if (open && !modelsLoaded) loadModels();
 }
 $("settings-toggle").addEventListener("click", () => showSettings($("settings-panel").hidden));
 $("back-to-history").addEventListener("click", () => showSettings(false));

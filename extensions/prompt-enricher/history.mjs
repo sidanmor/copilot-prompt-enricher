@@ -32,6 +32,13 @@ export class History {
                 this.db.exec("ALTER TABLE records ADD COLUMN configuration_json TEXT");
             }
             this.db.prepare("INSERT OR IGNORE INTO enrichment_configuration VALUES (1, 0, ?)").run(JSON.stringify(defaultConfiguration()));
+            const saved = this.db.prepare("SELECT config_json FROM enrichment_configuration WHERE id=1").get();
+            const config = JSON.parse(saved.config_json);
+            if (config?.schemaVersion === 1 && !Object.hasOwn(config, "model")) {
+                const upgraded = validateConfiguration({ ...config, schemaVersion: 2, model: "auto" });
+                this.db.prepare("UPDATE enrichment_configuration SET config_json=?, revision=revision+1 WHERE id=1")
+                    .run(JSON.stringify(upgraded));
+            }
             this.db.exec("COMMIT");
         } catch (error) {
             this.db.exec("ROLLBACK");

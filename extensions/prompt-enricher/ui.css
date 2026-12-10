@@ -114,6 +114,12 @@ pre { margin: 0; padding: 20px; white-space: pre-wrap; overflow-wrap: anywhere; 
 #settings-state { font-size: 12px; color: var(--muted); }
 .settings-error { border: 1px solid var(--danger); border-radius: 8px; padding: 12px; margin-top: 16px; color: var(--danger); overflow-wrap: anywhere; }
 #settings-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.model-picker { margin-top: 24px; }
+.model-picker > label { font-weight: 600; }
+.model-controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.model-controls select { flex: 1 1 240px; min-width: 0; }
+#models-state { font-size: 12px; }
+.model-picker p, .record-settings p { overflow-wrap: anywhere; }
 .capability-group { padding: 18px; border: 1px solid var(--border); border-radius: 12px; margin: 24px 0 0; min-width: 0; }
 .capability-group legend, .custom-instructions > label { font-weight: 600; }
 .capabilities { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 24px; }

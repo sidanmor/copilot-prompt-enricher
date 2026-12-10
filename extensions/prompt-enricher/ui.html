@@ -66,6 +66,17 @@
       <form id="settings-form">
         <fieldset id="settings-fields" disabled>
           <legend class="sr-only">Enrichment preferences</legend>
+          <div class="model-picker">
+            <label for="enrichment-model">Enrichment model</label>
+            <div class="model-controls">
+              <select id="enrichment-model" aria-describedby="model-help model-notice"><option value="auto">Auto (default)</option></select>
+              <button id="refresh-models" type="button">Refresh models</button>
+            </div>
+            <p id="model-help" class="settings-hint">Only changes the enrichment worker, not your conversation's model. Preview uses your draft; save to apply to future prompts.</p>
+            <p id="models-state" role="status">Models load when you open Settings.</p>
+            <p id="model-notice" class="settings-hint" hidden>This model is not in the latest list. It stays selected; a preview will report any access error.</p>
+            <div id="models-error" class="settings-error" role="alert" hidden></div>
+          </div>
           <fieldset class="capability-group"><legend>Core improvements</legend><div id="core-capabilities" class="capabilities"></div></fieldset>
           <fieldset class="capability-group"><legend>Optional additions</legend><div id="optional-capabilities" class="capabilities"></div></fieldset>
           <p class="settings-hint">Unchecked options stop automatic additions, never requirements in your original prompt. With everything unchecked, the editor makes only a minimal, faithful clarification.</p>

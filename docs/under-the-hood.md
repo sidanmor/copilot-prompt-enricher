@@ -106,7 +106,7 @@ the fixed protections and enabled/disabled capability instructions.
 `generateContext()`. Each call creates a new `CopilotClient`
 with `mode: "empty"` and a spawned-stdio runtime. It is not a warm shared worker.
 
-The worker session uses `model: "auto"` and receives
+The worker session uses the captured configuration's `model` (default `"auto"`) and receives
 `JSON.stringify({ sourceText: prompt, customInstructions: config.customInstructions })`.
 User preferences remain JSON data, not concatenated into the system message.
 It has no available tools; extensions, skills, repository hooks, configuration
@@ -137,6 +137,15 @@ guarantee.
 accepted) for a native CLI. On Windows it can also use the global npm installation's
 `node_modules/@github/copilot/npm-loader.js`. Explicit `.cmd`/`.bat` wrappers are
 rejected because the SDK cannot launch them directly.
+
+Opening Settings loads `GET /api/models` on demand. A separate, short-lived
+CLI client calls `listModels()` using the same account/runtime as enrichment,
+without creating an inference session or sending prompt text. Policy-disabled
+models are omitted; Auto is always a UI option. Concurrent loads in one panel
+share a request. Discovery times out after 15 seconds and always stops its client;
+failures stay visible and can be retried with **Refresh models**.
+The list is not an entitlement guarantee: access can change, and generation
+errors never silently substitute another model.
 
 ### Status and explicit previews
 
@@ -209,6 +218,13 @@ invented snapshot. Schema migration adds a nullable JSON column under a write
 transaction so simultaneous providers cannot race the column migration.
 Duration measures the recorded operation, not model inference alone.
 
+Settings schema version 2 adds `model`. Existing version-1 preferences migrate to
+Auto under the startup write transaction, preserving capabilities and custom text
+and advancing the saved revision. Historical JSON snapshots are not rewritten.
+Older panels must reload; version-1 saves are rejected instead of erasing a model
+selection they cannot represent. **Settings used** displays the captured model,
+or identifies Auto as the legacy default for pre-model snapshots.
+
 `finish()` updates only a still-`enriching` row. Clearing a session while a request
 is running cannot resurrect its deleted record. Defaults retain 30 days; allowed
 values are 7, 30, 90, and 0 (until cleared). Maintenance runs during history use,
@@ -262,6 +278,7 @@ not user-account authentication or an encrypted storage boundary.
 | `GET /api/view` | Sessions, paginated list, selected record, and revision together |
 | `GET /api/version` | Lightweight database/catalog change revision |
 | `GET /api/configuration` | Current saved configuration and revision |
+| `GET /api/models` | Discover enabled models through the signed-in CLI account; no inference task |
 | `POST /api/configuration` | Validate and save `{ config, expectedRevision }`; stale revision returns 409 |
 | `POST /api/preview` | Generate `{ prompt, config }` using the draft; does not save settings or submit a main task |
 | `GET /api/sessions`, `/api/records`, `/api/record` | Separate read endpoints retained by the server |

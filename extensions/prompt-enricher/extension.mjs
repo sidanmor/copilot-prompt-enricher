@@ -1,7 +1,7 @@
 import { joinSession, createCanvas } from "@microsoft/copilot-sdk/extension";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { generateContext } from "./generate.mjs";
+import { generateContext, listEnrichmentModels } from "./generate.mjs";
 import { createPromptHook } from "./hook.mjs";
 import { History } from "./history.mjs";
 import { createRecorder } from "./recorder.mjs";
@@ -31,6 +31,7 @@ const canvas = createCanvas({
             const pending = startHistoryServer({
                 history, currentSessionId: sessionId, catalog: () => localSessions(home),
                 preview: (input) => preview({ ...input, sessionId }),
+                models: listEnrichmentModels,
             });
             servers.set(instanceId, pending);
             try { await pending; }

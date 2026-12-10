@@ -47,7 +47,9 @@ test("configuration validation rejects invalid types, unknown flags, schemas, an
     for (const invalid of [
         { ...config, customInstructions: "x".repeat(2001) },
         { ...config, customInstructions: null },
-        { ...config, schemaVersion: 2 },
+        { ...config, schemaVersion: 1 },
+        { ...config, schemaVersion: 3 },
+        ...[undefined, null, "", " auto", "auto\n", "x".repeat(201)].map((model) => ({ ...config, model })),
         { ...config, capabilities: { ...config.capabilities, execute: true } },
         { ...config, capabilities: { ...config.capabilities, detail: "false" } },
         { ...config, capabilities: {} }, null, [],
@@ -55,6 +57,7 @@ test("configuration validation rejects invalid types, unknown flags, schemas, an
     const validated = validateConfiguration(config);
     config.capabilities.detail = false;
     assert.equal(validated.capabilities.detail, true);
+    assert.equal(validateConfiguration({ ...config, model: "custom/model-v2" }).model, "custom/model-v2");
     assert.equal(validatePreviewPrompt("x".repeat(12000)).length, 12000);
     for (const invalid of [" ", "x".repeat(12001), null]) assert.throws(() => validatePreviewPrompt(invalid));
 });
@@ -64,6 +67,7 @@ test("saved settings persist across connections and stale saves cannot overwrite
     const other = new History(path); connections.push(other);
     const draft = defaultConfiguration();
     draft.customInstructions = "Prefer concise bullet points.";
+    draft.model = "chosen-model";
     draft.capabilities.examples = true;
     const baseline = other.revision();
     const saved = history.saveConfiguration(draft, 0);
@@ -76,6 +80,24 @@ test("saved settings persist across connections and stale saves cannot overwrite
     const reopened = new History(path); connections.push(reopened);
     assert.deepEqual(reopened.configuration(), saved);
     assert.equal(reopened.retention(), 30);
+});
+
+test("saved pre-model settings migrate to Auto without changing preferences or historical snapshots", async (t) => {
+    const { history, connections, path } = await fixture(t);
+    const { model, ...legacy } = defaultConfiguration();
+    legacy.schemaVersion = 1;
+    legacy.customInstructions = "Preserve my editing preferences.";
+    legacy.capabilities.examples = true;
+    history.db.prepare("UPDATE enrichment_configuration SET revision=7, config_json=? WHERE id=1").run(JSON.stringify(legacy));
+    const snapshot = { revision: 7, config: legacy };
+    const id = history.begin({ sessionId: "a", prompt: "Earlier prompt", configuration: snapshot });
+    history.finish(id, { status: "enriched", enriched: "Earlier result" });
+    const reopened = new History(path); connections.push(reopened);
+    assert.deepEqual(reopened.configuration(), { revision: 8, config: { ...legacy, schemaVersion: 2, model: "auto" } });
+    assert.deepEqual(reopened.get(id).configuration, snapshot);
+    assert.throws(() => reopened.saveConfiguration(defaultConfiguration(), 7), { statusCode: 409 });
+    const another = new History(path); connections.push(another);
+    assert.equal(another.configuration().revision, 8);
 });
 
 test("legacy databases migrate without inventing configuration for older records", async (t) => {
@@ -106,15 +128,19 @@ test("submissions keep immutable snapshots while subsequent requests use newly s
     });
     const first = hook({ prompt: "First", sessionId: "a" });
     await running;
-    const draft = defaultConfiguration(); draft.customInstructions = "A later preference";
+    const draft = defaultConfiguration(); draft.customInstructions = "A later preference"; draft.model = "later-model";
     history.saveConfiguration(draft, 0);
     release(); await first;
     await hook({ prompt: "Second", sessionId: "a" });
     assert.equal(received[0].customInstructions, "");
     assert.equal(received[1].customInstructions, "A later preference");
+    assert.equal(received[0].model, "auto");
+    assert.equal(received[1].model, "later-model");
     const rows = history.list("a").records.map(({ id }) => history.get(id));
     assert.equal(rows.find((row) => row.original === "First").configuration.revision, 0);
     assert.equal(rows.find((row) => row.original === "Second").configuration.revision, 1);
+    assert.equal(rows.find((row) => row.original === "First").configuration.config.model, "auto");
+    assert.equal(rows.find((row) => row.original === "Second").configuration.config.model, "later-model");
 });
 
 test("configuration read failures preserve the original and do not break raw bypass", async () => {
@@ -133,6 +159,7 @@ test("configuration read failures preserve the original and do not break raw byp
 test("tool and draft previews use the shared generator without saving settings; failures retain their snapshot", async (t) => {
     const { history, record } = await fixture(t);
     const saved = defaultConfiguration(); saved.customInstructions = "Saved preference";
+    saved.model = "saved-model";
     history.saveConfiguration(saved, 0);
     const received = [];
     const preview = createPreview({
@@ -144,11 +171,15 @@ test("tool and draft previews use the shared generator without saving settings; 
     });
     const tool = await preview({ sessionId: "a", prompt: "!raw verbatim preview" });
     const draft = defaultConfiguration(); draft.customInstructions = "<script>Draft is text</script>";
+    draft.model = "draft-model";
     const result = await preview({ sessionId: "a", prompt: "Sample", config: draft });
     draft.customInstructions = "Changed after capture";
     assert.equal(tool.enriched, "Saved preference");
     assert.equal(result.enriched, "<script>Draft is text</script>");
     assert.equal(result.configuration.revision, null);
+    assert.equal(received[0].model, "saved-model");
+    assert.equal(received[1].model, "draft-model");
+    assert.equal(history.configuration().config.model, "saved-model");
     assert.equal(history.configuration().revision, 1);
     assert.equal(history.configuration().config.customInstructions, "Saved preference");
     assert.equal(history.get(result.recordId).kind, "preview");
@@ -156,6 +187,42 @@ test("tool and draft previews use the shared generator without saving settings; 
     await assert.rejects(preview({ sessionId: "a", prompt: "fail", config: draft }), /Model unavailable/);
     const failed = history.list("a").records.map(({ id }) => history.get(id)).find((row) => row.status === "failed");
     assert.equal(failed.configuration.config.customInstructions, "Changed after capture");
+});
+
+test("model discovery authenticates, coalesces concurrent loads, and exposes failures without blocking history", async (t) => {
+    const { history } = await fixture(t);
+    let release, started, calls = 0, failure = false;
+    const waiting = new Promise((resolve) => { release = resolve; });
+    const running = new Promise((resolve) => { started = resolve; });
+    const server = await startHistoryServer({
+        history, currentSessionId: "a", catalog: async () => [],
+        models: async () => {
+            calls++; started(); await waiting;
+            if (failure) throw new Error("SDK protocol version mismatch");
+            return [{ id: "chosen-model", name: "Chosen model" }];
+        },
+    });
+    t.after(() => server.close());
+    const url = new URL(server.url), headers = { "x-enricher-token": url.searchParams.get("token") };
+    const load = () => fetch(`${url.origin}/api/models`, { headers });
+    assert.equal((await fetch(`${url.origin}/api/models`)).status, 403);
+    assert.equal((await fetch(`${url.origin}/api/models`, { headers: { ...headers, Origin: "https://example.org" } })).status, 403);
+    const first = load(); await running;
+    const second = load();
+    assert.equal((await fetch(`${url.origin}/api/view`, { headers })).status, 200);
+    release();
+    for (const response of await Promise.all([first, second])) {
+        assert.equal(response.status, 200);
+        assert.deepEqual((await response.json()).models, [{ id: "chosen-model", name: "Chosen model" }]);
+    }
+    assert.equal(calls, 1);
+    failure = true;
+    const failed = await load();
+    assert.equal(failed.status, 500);
+    assert.match((await failed.json()).error, /SDK protocol version mismatch/);
+    failure = false;
+    assert.equal((await load()).status, 200);
+    assert.equal(history.configuration().config.model, "auto");
 });
 
 test("settings APIs authenticate, validate and reject stale saves; draft preview does not block configuration changes", async (t) => {

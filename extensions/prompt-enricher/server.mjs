@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { ConfigurationError, validateConfiguration, validatePreviewPrompt } from "./configuration.mjs";
 
-export async function startHistoryServer({ history, currentSessionId, catalog, preview }) {
+export async function startHistoryServer({ history, currentSessionId, catalog, preview, models }) {
     const token = randomBytes(32).toString("hex");
     const assets = new Map(await Promise.all([
         ["", "ui.html", "text/html; charset=utf-8"],
@@ -45,6 +45,7 @@ export async function startHistoryServer({ history, currentSessionId, catalog, p
     }
     let origin;
     let previewing = false;
+    let modelsPending;
     const server = createServer(async (req, res) => {
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Content-Type-Options", "nosniff");
@@ -84,6 +85,11 @@ export async function startHistoryServer({ history, currentSessionId, catalog, p
                 return json(200, { version: revision() });
             }
             if (req.method === "GET" && route === "api/configuration") return json(200, history.configuration());
+            if (req.method === "GET" && route === "api/models") {
+                if (!models) return json(503, { error: "Model discovery is unavailable in this host." });
+                if (!modelsPending) modelsPending = Promise.resolve().then(models).finally(() => { modelsPending = null; });
+                return json(200, { models: await modelsPending });
+            }
             if (req.method === "GET" && route === "api/view") {
                 // A concurrent write during assembly must remain visible to the next version check.
                 const version = revision();

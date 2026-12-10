@@ -147,7 +147,8 @@ preview a sample separately if you want to inspect enrichment before using it.
 ## Customize enrichment
 
 1. Run `/enricher ui` and open **Settings**.
-2. Check the capabilities you want. Add editing preferences in **Additional
+2. Choose an **Enrichment model** (default: **Auto**) and check the capabilities
+   you want. Add editing preferences in **Additional
    enrichment instructions** (up to **2,000 characters**).
 3. Under **Try your current draft**, enter a **Sample prompt** and click
    **Preview enrichment**. Compare the original and result.
@@ -165,6 +166,17 @@ Keep the no-code-change restriction explicit.
 
 Use either [example prompt](#prompt-examples) as your sample, or watch the
 [Settings walkthrough](#watch-the-settings-walkthrough).
+
+### Choose a model
+
+The dropdown loads models from your signed-in **CLI account**, which may differ
+from the app's account. Use **Refresh models** to retry or update the list.
+This only changes the enrichment worker, not your main conversation's model.
+
+Previews use the draft model; **Save changes** applies it to future prompts across
+enabled local sessions. Running requests keep their captured model. If a model
+becomes unavailable, it stays selected and errors are reported, not silently
+switched to Auto. Model availability, cost, and latency vary by account and policy.
 
 ### Default capabilities
 
@@ -193,7 +205,7 @@ the editor still makes a minimal clarification. Use `/enricher off` to bypass it
 | **Preview enrichment** | Uses the unsaved draft and a sample of up to 12,000 characters. Uses Copilot, records a preview in this panel's session, but saves no settings and submits no task. |
 | **Save changes** | Applies the draft to future eligible requests across enabled local sessions sharing the same Copilot home. Makes no model call. |
 | **Discard changes** | Replaces unsaved edits with the latest saved settings. Confirm when prompted. |
-| **Restore defaults** | Resets the draft to six on / three off and empty instructions. Save to apply, or discard to cancel. |
+| **Restore defaults** | Resets the draft to Auto, six on / three off, and empty instructions. Save to apply, or discard to cancel. |
 
 The `prompt_enricher` tool uses **saved** settings, not the canvas draft.
 Keep custom instructions about editing style; never include secrets, credentials,
@@ -233,7 +245,8 @@ It receives your prompt and editing preferences, not your conversation history,
 files, or attachments. The main assistant resolves those references. Enrichment
 cannot override your request or safety rules.
 
-**Cost and latency:** each enrichment or preview makes an extra `auto` model call,
+**Cost and latency:** each enrichment or preview makes an extra call to the chosen
+model (Auto by default),
 using the signed-in CLI account (which may differ from the app's repository
 account). It consumes Copilot usage and adds latency. After 30 seconds, generation
 times out; errors are reported and your original prompt continues unchanged.
@@ -306,6 +319,11 @@ For direct repository installations, use `prompt-enricher` instead of
   prefix). The SDK cannot launch `.cmd` or `.bat` wrappers directly.
 - **Enrichment fails:** check `/enricher status`, CLI sign-in, model access, and
   the extension log in the app.
+- **Models do not load:** use **Refresh models** after checking CLI sign-in.
+  For an SDK protocol-version error, update the Copilot app and run `copilot update`,
+  then restart. Check that `COPILOT_CLI_PATH`, if set, points to the updated CLI.
+- **After updating:** reload older sessions and panels to use the model-aware settings
+  schema. Existing preferences migrate to Auto; historical snapshots are unchanged.
 - **Canvas unavailable:** confirm your host supports extension canvases.
   Do not disable policy checks to work around compatibility issues.
 - **Duplicate commands or canvases:** disable the old standalone extension or

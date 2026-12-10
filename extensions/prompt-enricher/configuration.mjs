@@ -31,13 +31,17 @@ export class ConfigurationError extends Error {
 }
 
 export function defaultConfiguration() {
-    return { schemaVersion: 1, capabilities: Object.fromEntries(CAPABILITIES.map((item) => [item.id, item.default])), customInstructions: "" };
+    return { schemaVersion: 2, model: "auto", capabilities: Object.fromEntries(CAPABILITIES.map((item) => [item.id, item.default])), customInstructions: "" };
 }
 
 export function validateConfiguration(value) {
     if (!value || typeof value !== "object" || Array.isArray(value) ||
-        Object.keys(value).some((key) => !["schemaVersion", "capabilities", "customInstructions"].includes(key)) ||
-        value.schemaVersion !== 1) throw new ConfigurationError("Unsupported enrichment configuration.");
+        Object.keys(value).some((key) => !["schemaVersion", "model", "capabilities", "customInstructions"].includes(key)) ||
+        value.schemaVersion !== 2) throw new ConfigurationError("Unsupported enrichment configuration. Reload the panel after updating the plugin.");
+    if (typeof value.model !== "string" || !value.model || value.model.length > 200 ||
+        value.model.trim() !== value.model || /[\u0000-\u001f\u007f]/.test(value.model)) {
+        throw new ConfigurationError("Choose a model with a valid identifier of at most 200 characters.");
+    }
     const flags = value.capabilities;
     if (!flags || typeof flags !== "object" || Array.isArray(flags) ||
         Object.keys(flags).length !== CAPABILITIES.length ||
@@ -48,7 +52,8 @@ export function validateConfiguration(value) {
         throw new ConfigurationError(`Additional instructions must be text of at most ${CUSTOM_INSTRUCTIONS_LIMIT} characters.`);
     }
     return {
-        schemaVersion: 1,
+        schemaVersion: 2,
+        model: value.model,
         capabilities: Object.fromEntries(CAPABILITIES.map(({ id }) => [id, flags[id]])),
         customInstructions: value.customInstructions,
     };

@@ -1,6 +1,6 @@
 {
   "name": "prompt-enricher",
-  "version": "1.1.7",
+  "version": "1.2.0",
   "description": "Automatic, intent-preserving AI prompt improvement with a local session history and comparison canvas for the GitHub Copilot app.",
   "author": {
     "name": "sidanmor",
