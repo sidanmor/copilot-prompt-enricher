@@ -291,18 +291,49 @@ function showSettings(open) {
 }
 $("settings-toggle").addEventListener("click", () => showSettings($("settings-panel").hidden));
 $("back-to-history").addEventListener("click", () => showSettings(false));
+const sessionResizer = $("session-resizer");
+let sessionResize;
 function resizeSessionList() {
-    const slider = $("session-width");
-    slider.max = String(Math.max(Number(slider.min), Math.min(420, Math.floor(innerWidth * 0.45))));
+    const min = Number(sessionResizer.getAttribute("aria-valuemin"));
+    const max = Math.max(min, Math.min(420, Math.floor(innerWidth * 0.45)));
     const defaultWidth = matchMedia("(max-width: 850px)").matches ? 180 : 208;
-    const width = Math.min(Number(slider.max), preferredSessionWidth ?? defaultWidth);
-    slider.value = String(width);
-    slider.setAttribute("aria-valuetext", `${width} pixels`);
-    $("session-width-value").value = `${width} px`;
+    const width = Math.max(min, Math.min(max, preferredSessionWidth ?? defaultWidth));
+    sessionResizer.setAttribute("aria-valuemax", String(max));
+    sessionResizer.setAttribute("aria-valuenow", String(width));
+    sessionResizer.setAttribute("aria-valuetext", `${width} pixels`);
     document.documentElement.style.setProperty("--sessions-width", `${width}px`);
 }
-$("session-width").addEventListener("input", () => {
-    preferredSessionWidth = Number($("session-width").value);
+sessionResizer.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    sessionResize = { pointerId: event.pointerId, x: event.clientX, width: $("sessions-panel").getBoundingClientRect().width };
+    sessionResizer.setPointerCapture(event.pointerId);
+    sessionResizer.focus();
+    document.documentElement.classList.add("resizing-sessions");
+});
+sessionResizer.addEventListener("pointermove", (event) => {
+    if (sessionResize?.pointerId !== event.pointerId) return;
+    preferredSessionWidth = Math.round(sessionResize.width + event.clientX - sessionResize.x);
+    resizeSessionList();
+});
+for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    sessionResizer.addEventListener(name, (event) => {
+        if (sessionResize?.pointerId !== event.pointerId) return;
+        sessionResize = null;
+        preferredSessionWidth = Number(sessionResizer.getAttribute("aria-valuenow"));
+        document.documentElement.classList.remove("resizing-sessions");
+    });
+}
+sessionResizer.addEventListener("keydown", (event) => {
+    const width = Number(sessionResizer.getAttribute("aria-valuenow"));
+    const targets = {
+        ArrowLeft: width - 10, ArrowRight: width + 10,
+        Home: Number(sessionResizer.getAttribute("aria-valuemin")),
+        End: Number(sessionResizer.getAttribute("aria-valuemax")),
+    };
+    if (!Object.hasOwn(targets, event.key)) return;
+    event.preventDefault();
+    preferredSessionWidth = targets[event.key];
     resizeSessionList();
 });
 addEventListener("resize", resizeSessionList);

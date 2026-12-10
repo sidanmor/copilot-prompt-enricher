@@ -15,20 +15,17 @@
   </header>
   <div id="error" role="alert" hidden></div>
   <div id="history-panel" class="layout">
-    <aside class="sessions">
+    <aside id="sessions-panel" class="sessions">
       <div class="section-title">SESSIONS <span id="session-count"></span></div>
       <input id="search" type="search" placeholder="Find a session..." aria-label="Find a session">
       <label class="check"><input id="recorded-only" type="checkbox" checked> Recorded sessions only</label>
-      <div class="session-sizing">
-        <div><label for="session-width">List width</label><output id="session-width-value" for="session-width">208 px</output></div>
-        <input id="session-width" type="range" min="180" max="420" value="208" aria-label="Sessions list width">
-      </div>
       <nav id="session-list" aria-label="Sessions"></nav>
       <footer>
         <label for="retention">Keep history</label>
         <select id="retention"><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="0">Until cleared</option></select>
         <p>Stored on this device. Cloud and remote sessions are not covered.</p>
       </footer>
+      <div id="session-resizer" role="separator" tabindex="0" aria-label="Resize Sessions list" aria-orientation="vertical" aria-controls="sessions-panel" aria-valuemin="180" aria-valuemax="420" aria-valuenow="208" title="Drag to resize Sessions, or use Left/Right arrow keys"></div>
     </aside>
     <main>
       <div class="session-heading"><div><h2 id="session-name">Loading sessions...</h2><p id="session-note"></p></div><button id="clear" class="danger" disabled>Clear session history</button></div>
