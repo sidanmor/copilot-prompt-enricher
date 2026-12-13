@@ -150,6 +150,28 @@ test("loopback APIs require access token and reject cross-origin mutation", asyn
     assert.equal(history.get(id), null);
 });
 
+test("tokenless reload serves only the static canvas shell while data stays authenticated", async (t) => {
+    const { history } = await fixture(t);
+    const id = history.begin({ sessionId: "a", prompt: "Private original prompt" });
+    history.finish(id, { status: "enriched", enriched: "Private enriched context" });
+    const server = await startHistoryServer({ history, currentSessionId: "a", catalog: async () => [] });
+    t.after(() => server.close());
+    const url = new URL(server.url), headers = { "x-enricher-token": url.searchParams.get("token") };
+    const page = await fetch(`${url.origin}/`);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.match(html, /id="history-panel"/);
+    assert.ok(!html.includes("Private original prompt"));
+    assert.ok(!html.includes("Private enriched context"));
+    for (const route of ["api/view", "api/configuration", `api/record?id=${id}`]) {
+        assert.equal((await fetch(`${url.origin}/${route}`)).status, 403);
+        assert.equal((await fetch(`${url.origin}/${route}`, { headers: { "x-enricher-token": "0".repeat(64) } })).status, 403);
+    }
+    const restored = await (await fetch(`${url.origin}/api/view`, { headers })).json();
+    assert.equal(restored.record.original, "Private original prompt");
+    assert.equal((await fetch(`${url.origin}/`, { headers: { Origin: "https://example.org" } })).status, 403);
+});
+
 test("line diff reconstructs both inputs and bounds oversized comparisons", () => {
     const original = "Keep\nRemove\nEnd", enriched = "Keep\nAdd\nEnd";
     const lines = lineDiff(original, enriched);

@@ -64,7 +64,8 @@ export async function startHistoryServer({ history, currentSessionId, catalog, p
                 res.writeHead(204);
                 return res.end();
             }
-            if (req.method === "GET" && assets.has(route) && route !== "") {
+            // The static shell can reload without a URL token; all data APIs still require it.
+            if (req.method === "GET" && assets.has(route)) {
                 const asset = assets.get(route);
                 res.writeHead(200, { "Content-Type": asset.type });
                 return res.end(asset.body);
@@ -72,11 +73,6 @@ export async function startHistoryServer({ history, currentSessionId, catalog, p
             const supplied = req.headers["x-enricher-token"] || url.searchParams.get("token") || "";
             if (typeof supplied !== "string" || !/^[0-9a-f]{64}$/.test(supplied) ||
                 !timingSafeEqual(Buffer.from(supplied), Buffer.from(token))) return json(403, { error: "Invalid access token." });
-            if (req.method === "GET" && route === "") {
-                const asset = assets.get("");
-                res.writeHead(200, { "Content-Type": asset.type });
-                return res.end(asset.body);
-            }
             if (req.method === "GET" && route === "api/sessions") {
                 return json(200, sessionSnapshot());
             }

@@ -203,6 +203,8 @@ function updateSettingsState() {
     $("refresh-models").disabled = !baseConfiguration || busy || modelsLoading;
     $("preview-settings").disabled = !baseConfiguration || previewingSettings || busy || !$("sample-prompt").value.trim();
     $("custom-count").textContent = `${$("custom-instructions").value.length} / ${CUSTOM_INSTRUCTIONS_LIMIT}`;
+    const model = $("enrichment-model").value;
+    $("model-notice").hidden = !modelsLoaded || model === "auto" || availableModels.some((item) => item.id === model);
     if (baseConfiguration) {
         $("settings-state").textContent = settingsBusy
             || (conflict ? "Changed in another panel. Your draft is preserved; discard to load the latest settings."
@@ -224,7 +226,6 @@ function renderModelOptions(model) {
     if (!options.some((option) => option.value === model)) options.push(new Option(`${model} (not in current list)`, model));
     $("enrichment-model").replaceChildren(...options);
     $("enrichment-model").value = model;
-    $("model-notice").hidden = !modelsLoaded || model === "auto" || availableModels.some((item) => item.id === model);
 }
 async function loadModels() {
     if (modelsLoading) return;

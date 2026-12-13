@@ -269,8 +269,10 @@ keyed by record/session IDs, so closing a panel does not delete pairs.
 The initial document URL carries the token. The UI stores it in `sessionStorage`,
 removes it from the visible URL, and uses `x-enricher-token` for API requests.
 Host/origin checks, a restrictive content security policy, and text rendering
-limit exposure. The HTML document and data APIs require the token; static JS/CSS
-assets contain no history and do not require it. This is local access protection,
+limit exposure. The static HTML shell and JS/CSS assets contain no history and do
+not require the token, so browser reload can recover it from `sessionStorage`.
+Every data API still requires the token. A new browser session without it can
+load the shell but cannot read history or change settings. This is local access protection,
 not user-account authentication or an encrypted storage boundary.
 
 | Internal route | Purpose |
