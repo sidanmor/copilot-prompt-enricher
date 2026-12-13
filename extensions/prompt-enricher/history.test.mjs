@@ -172,6 +172,22 @@ test("tokenless reload serves only the static canvas shell while data stays auth
     assert.equal((await fetch(`${url.origin}/`, { headers: { Origin: "https://example.org" } })).status, 403);
 });
 
+test("canvas allows injected theme stylesheets without allowing inline scripts or style attributes", async (t) => {
+    const { history } = await fixture(t);
+    const server = await startHistoryServer({ history, currentSessionId: "a", catalog: async () => [] });
+    t.after(() => server.close());
+    const page = await fetch(server.url);
+    const directives = new Map(page.headers.get("content-security-policy").split(";").map((value) => {
+        const [name, ...sources] = value.trim().split(/\s+/);
+        return [name, sources];
+    }));
+    assert.deepEqual(directives.get("style-src-elem"), ["'self'", "'unsafe-inline'"]);
+    assert.deepEqual(directives.get("style-src"), ["'self'"]);
+    assert.deepEqual(directives.get("script-src"), ["'self'"]);
+    assert.deepEqual(directives.get("connect-src"), ["'self'"]);
+    assert.equal((await fetch(new URL("api/view", server.url))).status, 403);
+});
+
 test("line diff reconstructs both inputs and bounds oversized comparisons", () => {
     const original = "Keep\nRemove\nEnd", enriched = "Keep\nAdd\nEnd";
     const lines = lineDiff(original, enriched);

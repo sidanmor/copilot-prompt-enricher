@@ -269,6 +269,9 @@ onto the document. `ui.css` consumes those tokens directly, so app style changes
 apply without reloading or discarding drafts. `data-color-mode` takes precedence
 over the OS preference; standalone pages use system light/dark defaults. Palette
 aliases resolve on both the root and body to support either token injection scope.
+The content security policy allows inline stylesheet elements for the host's
+mirrored theme and Rampa palette. Inline scripts and style attributes remain
+blocked, and stylesheet/network sources remain restricted to the canvas origin.
 
 [`server.mjs`](../extensions/prompt-enricher/server.mjs) binds to
 `127.0.0.1` on an OS-selected port and generates a 32-byte random access token.

@@ -50,7 +50,8 @@ export async function startHistoryServer({ history, currentSessionId, catalog, p
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Content-Type-Options", "nosniff");
         res.setHeader("Referrer-Policy", "no-referrer");
-        res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'");
+        // The app mirrors its theme through inline stylesheets, not inline scripts.
+        res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; style-src-elem 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'");
         const json = (status, value) => {
             res.writeHead(status, { "Content-Type": "application/json" });
             res.end(JSON.stringify(value));
