@@ -264,6 +264,12 @@ flowchart TD
 concurrent opens. `onClose` closes that server. Panel IDs are transient; history is
 keyed by record/session IDs, so closing a panel does not delete pairs.
 
+The host mirrors its canvas theme attributes and semantic color/typography tokens
+onto the document. `ui.css` consumes those tokens directly, so app style changes
+apply without reloading or discarding drafts. `data-color-mode` takes precedence
+over the OS preference; standalone pages use system light/dark defaults. Palette
+aliases resolve on both the root and body to support either token injection scope.
+
 [`server.mjs`](../extensions/prompt-enricher/server.mjs) binds to
 `127.0.0.1` on an OS-selected port and generates a 32-byte random access token.
 The initial document URL carries the token. The UI stores it in `sessionStorage`,

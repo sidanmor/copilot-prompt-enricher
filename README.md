@@ -130,6 +130,9 @@ when the extension reloads; disable the plugin to turn it off across sessions.
 
 History opens by default. Use **Settings** in the top bar to customize enrichment,
 then **Back to history** to return. The Settings button stays visible while scrolling.
+The canvas follows the app's selected theme, colors, and typography, including
+style changes while it is open. Outside the app, it follows your system's light
+or dark mode.
 
 In **History**:
 
