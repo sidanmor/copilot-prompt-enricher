@@ -10,7 +10,6 @@ let controller, viewVersion = "", pollTimer;
 let disposed = false;
 let sessionSignature = "", recordSignature = "", detailSignature = "";
 let currentList;
-let preferredSessionWidth;
 let baseConfiguration, latestConfiguration, settingsDirty = false, settingsBusy = "", previewingSettings = false;
 let availableModels = [], modelsLoaded = false, modelsLoading = false;
 const date = (value) => new Date(value).toLocaleString();
@@ -330,53 +329,69 @@ function showSettings(open) {
 }
 $("settings-toggle").addEventListener("click", () => showSettings($("settings-panel").hidden));
 $("back-to-history").addEventListener("click", () => showSettings(false));
-const sessionResizer = $("session-resizer");
-let sessionResize;
-function resizeSessionList() {
-    const min = Number(sessionResizer.getAttribute("aria-valuemin"));
-    const max = Math.max(min, Math.min(420, Math.floor(innerWidth * 0.45)));
-    const defaultWidth = matchMedia("(max-width: 850px)").matches ? 180 : 208;
-    const width = Math.max(min, Math.min(max, preferredSessionWidth ?? defaultWidth));
-    sessionResizer.setAttribute("aria-valuemax", String(max));
-    sessionResizer.setAttribute("aria-valuenow", String(width));
-    sessionResizer.setAttribute("aria-valuetext", `${width} pixels`);
-    document.documentElement.style.setProperty("--sessions-width", `${width}px`);
-}
-sessionResizer.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !event.isPrimary) return;
-    event.preventDefault();
-    sessionResize = { pointerId: event.pointerId, x: event.clientX, width: $("sessions-panel").getBoundingClientRect().width };
-    sessionResizer.setPointerCapture(event.pointerId);
-    sessionResizer.focus();
-    document.documentElement.classList.add("resizing-sessions");
-});
-sessionResizer.addEventListener("pointermove", (event) => {
-    if (sessionResize?.pointerId !== event.pointerId) return;
-    preferredSessionWidth = Math.round(sessionResize.width + event.clientX - sessionResize.x);
-    resizeSessionList();
-});
-for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
-    sessionResizer.addEventListener(name, (event) => {
-        if (sessionResize?.pointerId !== event.pointerId) return;
-        sessionResize = null;
-        preferredSessionWidth = Number(sessionResizer.getAttribute("aria-valuenow"));
-        document.documentElement.classList.remove("resizing-sessions");
+function setupListResizer({ resizerId, panelId, property, defaultWidth, availableWidth, onResize = () => {} }) {
+    const resizer = $(resizerId);
+    let preferredWidth, drag;
+    function update() {
+        const min = Number(resizer.getAttribute("aria-valuemin"));
+        const max = Math.max(min, Math.min(420, Math.floor(availableWidth() * 0.45)));
+        const width = Math.max(min, Math.min(max, preferredWidth ?? defaultWidth()));
+        resizer.setAttribute("aria-valuemax", String(max));
+        resizer.setAttribute("aria-valuenow", String(width));
+        resizer.setAttribute("aria-valuetext", `${width} pixels`);
+        document.documentElement.style.setProperty(property, `${width}px`);
+    }
+    resizer.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0 || !event.isPrimary) return;
+        event.preventDefault();
+        drag = { pointerId: event.pointerId, x: event.clientX, width: $(panelId).getBoundingClientRect().width };
+        resizer.setPointerCapture(event.pointerId);
+        resizer.focus();
+        document.documentElement.classList.add("resizing-lists");
     });
+    resizer.addEventListener("pointermove", (event) => {
+        if (drag?.pointerId !== event.pointerId) return;
+        preferredWidth = Math.round(drag.width + event.clientX - drag.x);
+        update(); onResize();
+    });
+    for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+        resizer.addEventListener(name, (event) => {
+            if (drag?.pointerId !== event.pointerId) return;
+            drag = null;
+            preferredWidth = Number(resizer.getAttribute("aria-valuenow"));
+            document.documentElement.classList.remove("resizing-lists");
+        });
+    }
+    resizer.addEventListener("keydown", (event) => {
+        const width = Number(resizer.getAttribute("aria-valuenow"));
+        const targets = {
+            ArrowLeft: width - 10, ArrowRight: width + 10,
+            Home: Number(resizer.getAttribute("aria-valuemin")),
+            End: Number(resizer.getAttribute("aria-valuemax")),
+        };
+        if (!Object.hasOwn(targets, event.key)) return;
+        event.preventDefault();
+        preferredWidth = targets[event.key];
+        update(); onResize();
+    });
+    update();
+    return update;
 }
-sessionResizer.addEventListener("keydown", (event) => {
-    const width = Number(sessionResizer.getAttribute("aria-valuenow"));
-    const targets = {
-        ArrowLeft: width - 10, ArrowRight: width + 10,
-        Home: Number(sessionResizer.getAttribute("aria-valuemin")),
-        End: Number(sessionResizer.getAttribute("aria-valuemax")),
-    };
-    if (!Object.hasOwn(targets, event.key)) return;
-    event.preventDefault();
-    preferredSessionWidth = targets[event.key];
-    resizeSessionList();
+const resizeSessionList = setupListResizer({
+    resizerId: "session-resizer", panelId: "sessions-panel", property: "--sessions-width",
+    defaultWidth: () => matchMedia("(max-width: 850px)").matches ? 180 : 208,
+    availableWidth: () => innerWidth,
+    onResize: () => resizePromptList(),
 });
-addEventListener("resize", resizeSessionList);
-resizeSessionList();
+const resizePromptList = setupListResizer({
+    resizerId: "prompt-resizer", panelId: "prompts-panel", property: "--prompts-width",
+    defaultWidth: () => matchMedia("(max-width: 1250px)").matches ? 200 : 224,
+    availableWidth: () => innerWidth - Number($("session-resizer").getAttribute("aria-valuenow")),
+});
+addEventListener("resize", () => {
+    resizeSessionList();
+    resizePromptList();
+});
 addEventListener("beforeunload", (event) => {
     if (settingsDirty) { event.preventDefault(); event.returnValue = ""; }
 });

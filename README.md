@@ -137,8 +137,9 @@ or dark mode.
 In **History**:
 
 - **Recorded sessions only** starts checked. Uncheck it to show unrecorded sessions.
-- Drag the Sessions list's right-hand divider to resize it. You can also focus
-  the divider and use Left/Right arrows, Home, or End. Narrow panels stay full-width.
+- Drag the Sessions or Prompts list's right-hand divider to resize it. You can
+  also focus either divider and use Left/Right arrows, Home, or End. Prompts
+  resizing hides when its layout stacks; narrow panels stay full-width.
 - **Previous** / **Next** select adjacent prompts across 25-item list boundaries.
   The counter shows prompt position / filtered total, not page number.
 - Each record shows original and improved text, status, duration, copy buttons,

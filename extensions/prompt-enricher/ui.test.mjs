@@ -3,17 +3,21 @@ import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { defaultConfiguration } from "./configuration.mjs";
 
-test("model availability notice follows draft selection without refreshing models", async (t) => {
+async function setupUI(t) {
+    const styles = new Map(), classes = new Set(), windowListeners = new Map();
     function element() {
         const listeners = new Map(), attributes = new Map();
         return {
             value: "", textContent: "", hidden: true, checked: false,
-            style: { setProperty() {} },
+            style: { setProperty(name, value) { styles.set(name, value); } },
+            classList: { add(name) { classes.add(name); }, remove(name) { classes.delete(name); } },
             addEventListener(name, handler) { listeners.set(name, handler); },
-            dispatch(name) { return listeners.get(name)?.(); },
+            dispatch(name, event) { return listeners.get(name)?.(event); },
             setAttribute(name, value) { attributes.set(name, value); },
             getAttribute(name) { return attributes.get(name); },
             append() {}, replaceChildren() {}, focus() {},
+            setPointerCapture() {},
+            getBoundingClientRect() { return { width: 224 }; },
         };
     }
     const nodes = new Map();
@@ -25,15 +29,17 @@ test("model availability notice follows draft selection without refreshing model
     get("recorded-only").checked = true;
     get("session-resizer").setAttribute("aria-valuemin", "180");
     get("session-resizer").setAttribute("aria-valuemax", "420");
+    get("prompt-resizer").setAttribute("aria-valuemin", "180");
+    get("prompt-resizer").setAttribute("aria-valuemax", "420");
     const configuration = { revision: 0, config: { ...defaultConfiguration(), model: "missing-model" } };
     const globals = {
         document: { getElementById: get, createElement: element, documentElement: element(), addEventListener() {} },
         location: { href: "http://127.0.0.1/?token=test", pathname: "/" },
         history: { replaceState() {} },
         sessionStorage: { getItem() { return null; }, setItem() {} },
-        addEventListener() {},
+        addEventListener(name, handler) { windowListeners.set(name, handler); },
         innerWidth: 1440,
-        matchMedia: () => ({ matches: false }),
+        matchMedia: (query) => ({ matches: innerWidth <= Number(query.match(/\d+/)[0]) }),
         Option: class { constructor(text, value) { this.text = text; this.value = value; } },
         setTimeout: () => 0,
         fetch: async (path) => ({
@@ -54,8 +60,13 @@ test("model availability notice follows draft selection without refreshing model
     });
     for (const [key, value] of Object.entries(globals))
         Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-    await import("./ui.js");
+    await import(`./ui.js?test=${encodeURIComponent(t.name)}`);
     await setImmediate();
+    return { get, styles, classes, windowListeners };
+}
+
+test("model availability notice follows draft selection without refreshing models", async (t) => {
+    const { get } = await setupUI(t);
     await get("settings-toggle").dispatch("click");
     await setImmediate();
     assert.equal(get("model-notice").hidden, false);
@@ -63,5 +74,52 @@ test("model availability notice follows draft selection without refreshing model
         get("enrichment-model").value = model;
         get("settings-form").dispatch("input");
         assert.equal(get("model-notice").hidden, hidden, model);
+    }
+});
+
+test("Prompts and Sessions dividers resize independently and clamp to available space", async (t) => {
+    const { get, styles, windowListeners } = await setupUI(t);
+    const prompt = get("prompt-resizer"), session = get("session-resizer");
+    const press = (node, key) => node.dispatch("keydown", { key, preventDefault() {} });
+    assert.equal(styles.get("--prompts-width"), "224px");
+    press(prompt, "ArrowRight");
+    assert.equal(styles.get("--prompts-width"), "234px");
+    assert.equal(styles.get("--sessions-width"), "208px");
+    press(prompt, "End");
+    assert.equal(styles.get("--prompts-width"), "420px");
+    press(prompt, "Home");
+    assert.equal(styles.get("--prompts-width"), "180px");
+    press(prompt, "ArrowLeft");
+    assert.equal(styles.get("--prompts-width"), "180px");
+    press(prompt, "End");
+    globalThis.innerWidth = 900;
+    windowListeners.get("resize")();
+    assert.equal(prompt.getAttribute("aria-valuemax"), "311");
+    assert.equal(styles.get("--prompts-width"), "311px");
+    press(session, "End");
+    assert.equal(styles.get("--sessions-width"), "405px");
+    assert.equal(prompt.getAttribute("aria-valuemax"), "222");
+    assert.equal(styles.get("--prompts-width"), "222px");
+    assert.equal(prompt.getAttribute("aria-valuetext"), "222 pixels");
+});
+
+test("Prompts dragging handles capture loss, cancellation and non-primary input", async (t) => {
+    const { get, styles, classes } = await setupUI(t);
+    const prompt = get("prompt-resizer");
+    const event = { pointerId: 1, clientX: 100, button: 0, isPrimary: true, preventDefault() {} };
+    prompt.dispatch("pointerdown", { ...event, button: 2 });
+    assert.equal(classes.has("resizing-lists"), false);
+    prompt.dispatch("pointerdown", { ...event, isPrimary: false });
+    assert.equal(classes.has("resizing-lists"), false);
+    for (const ending of ["pointerup", "pointercancel", "lostpointercapture"]) {
+        prompt.dispatch("pointerdown", event);
+        assert.equal(classes.has("resizing-lists"), true);
+        prompt.dispatch("pointermove", { ...event, pointerId: 2, clientX: 300 });
+        prompt.dispatch("pointermove", { ...event, clientX: 160 });
+        assert.equal(styles.get("--prompts-width"), "284px");
+        prompt.dispatch(ending, event);
+        assert.equal(classes.has("resizing-lists"), false);
+        prompt.dispatch("pointermove", { ...event, clientX: 300 });
+        assert.equal(styles.get("--prompts-width"), "284px");
     }
 });
