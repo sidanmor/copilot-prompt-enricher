@@ -269,6 +269,9 @@ onto the document. `ui.css` consumes those tokens directly, so app style changes
 apply without reloading or discarding drafts. `data-color-mode` takes precedence
 over the OS preference; standalone pages use system light/dark defaults. Palette
 aliases resolve on both the root and body to support either token injection scope.
+List entries, controls, captions, secondary headings, and prompt text inherit the
+app's body typography directly, without canvas-specific size reductions or line
+spacing. The main title and code diff use the documented title/code tokens.
 The content security policy allows inline stylesheet elements for the host's
 mirrored theme and Rampa palette. Inline scripts and style attributes remain
 blocked, and stylesheet/network sources remain restricted to the canvas origin.
