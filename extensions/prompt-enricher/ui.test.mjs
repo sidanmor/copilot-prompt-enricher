@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { defaultConfiguration } from "./configuration.mjs";
 
-async function setupUI(t) {
+async function setupUI(t, { update = null, dismissError = null, copyError = null } = {}) {
     const styles = new Map(), classes = new Set(), windowListeners = new Map();
+    const requests = [], copied = [];
     function element() {
         const listeners = new Map(), attributes = new Map();
         return {
@@ -26,6 +27,7 @@ async function setupUI(t) {
         return nodes.get(id);
     };
     get("kind").value = "all";
+    get("update-command").textContent = "copilot plugin update prompt-enricher@sidanmor-prompt-enricher";
     get("recorded-only").checked = true;
     get("session-resizer").setAttribute("aria-valuemin", "180");
     get("session-resizer").setAttribute("aria-valuemax", "420");
@@ -41,15 +43,27 @@ async function setupUI(t) {
         innerWidth: 1440,
         matchMedia: (query) => ({ matches: innerWidth <= Number(query.match(/\d+/)[0]) }),
         Option: class { constructor(text, value) { this.text = text; this.value = value; } },
+        navigator: { clipboard: { async writeText(text) {
+            if (copyError) throw new Error(copyError);
+            copied.push(text);
+        } } },
         setTimeout: () => 0,
-        fetch: async (path) => ({
-            ok: true,
-            json: async () => path === "api/models" ? { models: [{ id: "available-model", name: "Available model" }] } : {
-                configuration, sessions: [], sessionId: "a", record: null,
-                list: { records: [], total: 0, page: 0, pageSize: 25 },
-                version: "0", retentionDays: 30,
-            },
-        }),
+        fetch: async (path, options) => {
+            requests.push({ path, options });
+            if (path === "api/updates/dismiss") {
+                if (dismissError) return { ok: false, status: 409, json: async () => ({ error: dismissError }) };
+                update = { ...update, available: false };
+                return { ok: true, json: async () => update };
+            }
+            return {
+                ok: true,
+                json: async () => path === "api/models" ? { models: [{ id: "available-model", name: "Available model" }] } : {
+                    configuration, sessions: [], sessionId: "a", record: null,
+                    list: { records: [], total: 0, page: 0, pageSize: 25 },
+                    version: "0", retentionDays: 30, update,
+                },
+            };
+        },
     };
     const descriptors = Object.fromEntries(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
     t.after(() => {
@@ -62,8 +76,58 @@ async function setupUI(t) {
         Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
     await import(`./ui.js?test=${encodeURIComponent(t.name)}`);
     await setImmediate();
-    return { get, styles, classes, windowListeners };
+    return { get, styles, classes, windowListeners, requests, copied, setUpdate(value) { update = value; } };
 }
+
+const availableUpdate = {
+    currentVersion: "1.2.0", latestVersion: "1.3.0", available: true, error: null,
+    releaseUrl: "https://github.com/sidanmor/copilot-prompt-enricher/releases/tag/v1.3.0",
+};
+
+test("update banner shows release notes and copies the command without installing anything", async (t) => {
+    const { get, requests, copied } = await setupUI(t, { update: availableUpdate });
+    assert.equal(get("update-banner").hidden, false);
+    assert.match(get("update-message").textContent, /1\.3\.0.*installed: 1\.2\.0/);
+    assert.equal(get("update-release").href, availableUpdate.releaseUrl);
+    assert.equal(get("update-error").hidden, true);
+    await get("copy-update").dispatch("click");
+    assert.deepEqual(copied, ["copilot plugin update prompt-enricher@sidanmor-prompt-enricher"]);
+    assert.match(get("update-feedback").textContent, /reload or restart/);
+    assert.ok(requests.every(({ options }) => options.method !== "POST"));
+});
+
+test("dismissal sends only the displayed version and later releases can reappear", async (t) => {
+    const { get, requests, setUpdate } = await setupUI(t, { update: availableUpdate });
+    await get("dismiss-update").dispatch("click");
+    const dismissal = requests.find(({ path }) => path === "api/updates/dismiss");
+    assert.deepEqual(JSON.parse(dismissal.options.body), { version: "1.3.0" });
+    assert.equal(get("update-banner").hidden, true);
+    assert.equal(get("dismiss-update").disabled, false);
+    setUpdate({ ...availableUpdate, latestVersion: "1.4.0" });
+    await get("refresh").dispatch("click");
+    assert.equal(get("update-banner").hidden, false);
+    assert.match(get("update-message").textContent, /1\.4\.0/);
+});
+
+test("update failures stay visible without hiding history or claiming a dismissal or copy succeeded", async (t) => {
+    const { get, setUpdate } = await setupUI(t, {
+        update: { ...availableUpdate, error: "Could not check for plugin updates: Offline" },
+        dismissError: "Update changed", copyError: "Clipboard denied",
+    });
+    assert.equal(get("update-error").hidden, false);
+    assert.match(get("update-error-message").textContent, /Offline/);
+    assert.equal(get("update-banner").hidden, false);
+    assert.equal(get("error").hidden, true);
+    await get("dismiss-update").dispatch("click");
+    assert.equal(get("update-banner").hidden, false);
+    assert.match(get("update-feedback").textContent, /Could not dismiss.*Update changed/);
+    await get("copy-update").dispatch("click");
+    assert.match(get("update-feedback").textContent, /Could not copy.*Clipboard denied/);
+    setUpdate({ ...availableUpdate, available: false, error: null });
+    await get("refresh").dispatch("click");
+    assert.equal(get("update-banner").hidden, true);
+    assert.equal(get("update-error").hidden, true);
+});
 
 test("model availability notice follows draft selection without refreshing models", async (t) => {
     const { get } = await setupUI(t);

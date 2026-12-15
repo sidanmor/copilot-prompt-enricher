@@ -25,6 +25,11 @@ export class History {
             CREATE TABLE IF NOT EXISTS enrichment_configuration (
                 id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, config_json TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS plugin_updates (
+                id INTEGER PRIMARY KEY CHECK(id=1), checked_at INTEGER, latest_tag TEXT,
+                dismissed_version TEXT, error TEXT
+            );
+            INSERT OR IGNORE INTO plugin_updates (id) VALUES (1);
         `);
         this.db.exec("BEGIN IMMEDIATE");
         try {

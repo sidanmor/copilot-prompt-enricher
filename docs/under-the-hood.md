@@ -30,6 +30,8 @@ the two paths: enrichment and history display.
 5. Each extension process starts with `enabled = true` and a fresh `lastResult`.
    These are session-process state, not persistent global preferences. Independent
    session processes share the database file, not these variables.
+6. After registration, a non-blocking check reads public GitHub release metadata.
+   Canvas opens also request a check; a shared daily cache normally avoids I/O.
 
 The host provides `@microsoft/copilot-sdk`; the repository has no npm runtime
 dependencies to install. It also uses Node built-ins, including `node:sqlite`.
@@ -199,7 +201,7 @@ Let **home** mean `COPILOT_HOME`, defaulting to `~/.copilot`.
 
 | Location | Owner and contents |
 | --- | --- |
-| `home/extension-data/prompt-enricher/history.sqlite` | Shared local prompt pairs, settings snapshots, outcomes, preferences, and retention |
+| `home/extension-data/prompt-enricher/history.sqlite` | Shared local prompt pairs, settings snapshots, outcomes, preferences, retention, and update metadata |
 | `home/extension-data/prompt-enricher/runtime/` | Separate worker working directory and Copilot runtime data |
 | `home/session-state/*/workspace.yaml` | Main-session names and timestamps, read by the catalog |
 | Installed plugin directory | Source and UI assets; not the destination for prompt history |
@@ -289,7 +291,7 @@ not user-account authentication or an encrypted storage boundary.
 
 | Internal route | Purpose |
 | --- | --- |
-| `GET /api/view` | Sessions, paginated list, selected record, and revision together |
+| `GET /api/view` | Sessions, paginated list, selected record, configuration, cached update status, and revision together |
 | `GET /api/version` | Lightweight database/catalog change revision |
 | `GET /api/configuration` | Current saved configuration and revision |
 | `GET /api/models` | Discover enabled models through the signed-in CLI account; no inference task |
@@ -298,6 +300,7 @@ not user-account authentication or an encrypted storage boundary.
 | `GET /api/sessions`, `/api/records`, `/api/record` | Separate read endpoints retained by the server |
 | `POST /api/clear` | Delete one session's pairs; JSON requires `sessionId` and `confirm: true` |
 | `POST /api/retention` | Set retention using JSON `{ "days": 7 }`, for example |
+| `POST /api/updates/dismiss` | Persist dismissal of the currently available release using `{ "version": "1.3.0" }`; stale version returns 409 |
 
 These are implementation details, not a stable public integration API. Use the
 canvas controls rather than saving a server URL or distributing its token.
@@ -324,6 +327,40 @@ The database revision combines this connection's writes with SQLite's
 `data_version` for other connections. The server captures it **before** assembling
 the view, so a completion racing with assembly is noticed by the next check.
 
+### Update notifications
+
+[`updates.mjs`](../extensions/prompt-enricher/updates.mjs) reads the installed
+version from `plugin.json` and checks the repository's public
+`https://api.github.com/repos/sidanmor/copilot-prompt-enricher/releases/latest`
+endpoint. It sends no account credentials, prompts, settings, or session data.
+Normal network metadata still reaches GitHub. Requests reject redirects and have
+a five-second timeout covering response download.
+
+A single `plugin_updates` row stores the last attempt time, last known release
+tag, dismissed semantic version, and any check error. An atomic timestamp claim
+deduplicates checks across extension processes before any network request; an
+in-process promise deduplicates overlapping opens. Successful and failed attempts
+are throttled to once per 24 hours. An interrupted attempt also waits until the
+next daily window. There is no background polling timer: another activation or
+canvas open after the window requests the next check.
+
+Only stable, published releases with semantic-version tags (optional `v` prefix)
+are accepted. Version segments are compared numerically; build metadata does
+not affect precedence, and a stable version outranks its installed prerelease.
+A 404 means no stable release exists. Other failures preserve cached release
+metadata and report an error through the canvas and extension log. The prompt
+hook never calls or waits for this checker.
+
+The view reads cached status synchronously. Existing revision polling observes
+completed checks and dismissals, including other local sessions' writes. The
+banner links to the fixed repository's release-tag URL, not a URL supplied by
+release content, and renders version text without HTML. Dismissal hides only that
+semantic version across sessions; installing an equal/newer version also hides
+the banner. The copy button only copies a fixed CLI command; it never runs an
+installer. Cache and dismissal survive clearing prompt history and uninstalling.
+Maintainers must publish a GitHub Release for notification discovery; see the
+[publishing steps](../README.md#publish-an-update).
+
 ## Debugging and extending the plugin
 
 From the repository root, use the existing commands:
@@ -347,6 +384,7 @@ seeding demo history, and never publish real database files or loopback tokens.
 | Prompt quality, model isolation, timeout | [`generate.mjs`](../extensions/prompt-enricher/generate.mjs) |
 | Capabilities, defaults, instruction composition, validation | [`configuration.mjs`](../extensions/prompt-enricher/configuration.mjs), [`configuration.test.mjs`](../extensions/prompt-enricher/configuration.test.mjs) |
 | Shared saved/draft preview behavior | [`preview.mjs`](../extensions/prompt-enricher/preview.mjs) |
+| Release discovery, shared update cache, dismissal | [`updates.mjs`](../extensions/prompt-enricher/updates.mjs), [`updates.test.mjs`](../extensions/prompt-enricher/updates.test.mjs) |
 | Executable discovery and writable runtime directory | [`runtime.mjs`](../extensions/prompt-enricher/runtime.mjs), [`runtime.test.mjs`](../extensions/prompt-enricher/runtime.test.mjs) |
 | Stored data, retention, API, revision races, catalog failures | [`history.test.mjs`](../extensions/prompt-enricher/history.test.mjs) and the modules it imports |
 | Canvas layout, requests, copy, and diff | [`ui.html`](../extensions/prompt-enricher/ui.html), [`ui.css`](../extensions/prompt-enricher/ui.css), [`ui.js`](../extensions/prompt-enricher/ui.js) |

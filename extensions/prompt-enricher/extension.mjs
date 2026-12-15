@@ -8,11 +8,13 @@ import { createRecorder } from "./recorder.mjs";
 import { localSessions } from "./catalog.mjs";
 import { startHistoryServer } from "./server.mjs";
 import { createPreview } from "./preview.mjs";
+import { createUpdateChecker } from "./updates.mjs";
 
 let enabled = true;
 let lastResult = "No prompts processed yet.";
 const home = process.env.COPILOT_HOME || join(homedir(), ".copilot");
 const history = new History(join(home, "extension-data", "prompt-enricher", "history.sqlite"));
+const updates = createUpdateChecker({ db: history.db });
 const recorder = createRecorder(history, (message) => session.log(message));
 const preview = createPreview({ history, generate: generateContext, record: recorder });
 const servers = new Map();
@@ -27,11 +29,13 @@ const canvas = createCanvas({
         handler: () => ({ sessions: history.sessions(), retentionDays: history.retention() }),
     }],
     open: async ({ instanceId, sessionId }) => {
+        checkForUpdates();
         if (!servers.has(instanceId)) {
             const pending = startHistoryServer({
                 history, currentSessionId: sessionId, catalog: () => localSessions(home),
                 preview: (input) => preview({ ...input, sessionId }),
                 models: listEnrichmentModels,
+                updates,
             });
             servers.set(instanceId, pending);
             try { await pending; }
@@ -47,6 +51,12 @@ const canvas = createCanvas({
         }
     },
 });
+function checkForUpdates() {
+    void updates.check().then((result) => {
+        if (result.error) return session.log(result.error);
+    }, (error) => session.log(`Plugin update check failed: ${error.message}`))
+        .catch((error) => process.stderr.write(`Could not report plugin update status: ${error.message}\n`));
+}
 const session = await joinSession({
     canvases: { definitions: [canvas] },
     hooks: {
@@ -104,3 +114,4 @@ const session = await joinSession({
         }],
     },
 });
+checkForUpdates();

@@ -281,6 +281,9 @@ output limits, storage, and debugging. Editor instructions live in
 - Prompt text and additional instructions go to Copilot's model service.
   **This is not offline inference.** The canvas adds no external uploads,
   analytics, or third-party assets.
+- Automatic update checks request public release metadata from GitHub's API.
+  GitHub receives normal connection metadata (such as your IP address), but no
+  prompts, history, settings, session identifiers, or account credentials are sent.
 - Prompt pairs, saved preferences, and per-request snapshots are stored locally at
   `$COPILOT_HOME/extension-data/prompt-enricher/history.sqlite`.
   `COPILOT_HOME` defaults to `~/.copilot`.
@@ -304,6 +307,23 @@ The public repository includes no private history, local settings, or credential
 
 ## Update and uninstall
 
+Prompt Enricher checks for a newer stable GitHub Release in the background when
+the extension starts or its canvas opens, at most once every 24 hours across
+local sessions sharing the same Copilot home. Checks time out after five seconds
+and never run in the prompt-submission path.
+
+When an update is available, the canvas shows a banner with **Release notes**,
+**Copy command**, and **Dismiss this version**. Dismissal is saved on this device
+across local sessions; a later version can show a new banner. No update is
+installed automatically. Direct repository installations use the alternative
+command shown in the banner.
+
+Failed checks are reported in the extension log and canvas without stopping
+enrichment or hiding history. Attempts, including failures, are cached for
+24 hours; the last known release can still be shown while offline. Update metadata
+and the dismissed version are stored in the local history database and are not
+removed by clearing prompt history.
+
 ```sh
 copilot plugin update prompt-enricher@sidanmor-prompt-enricher
 copilot plugin uninstall prompt-enricher@sidanmor-prompt-enricher
@@ -314,6 +334,10 @@ clear recorded pairs in the canvas first if you want them removed.
 
 For direct repository installations, use `prompt-enricher` instead of
 `prompt-enricher@sidanmor-prompt-enricher` in these commands.
+
+For notifications without opening the canvas, select **Watch > Custom >
+Releases** on this GitHub repository. Users on older plugin versions must update
+once before the in-plugin banner is available.
 
 ## Troubleshooting
 
@@ -349,5 +373,22 @@ to executable extension directories, unlike Agent Plugins 1.0 metadata.
 `extension.mjs` eagerly registers the hook, tool, command, and canvas so automatic
 enrichment works before opening the panel. See the [internals guide](docs/under-the-hood.md)
 before changing activation.
+
+### Publish an update
+
+Keep the version in `plugin.json`, `package.json`, and both version fields in
+`.github/plugin/marketplace.json` in sync. After merging and validating the new
+version, create and push its tag, then publish a stable GitHub Release:
+
+```sh
+git tag vX.Y.Z
+git push origin vX.Y.Z
+gh release create vX.Y.Z --verify-tag --title "vX.Y.Z" --generate-notes --latest
+```
+
+Replace `X.Y.Z` with the actual semantic version. Drafts, prereleases, and tags
+without a published release do not trigger update banners. The checker uses
+GitHub's latest stable release, not the marketplace version or unreleased commits.
+Use **Watch > Custom > Releases** to receive GitHub's release announcements.
 
 Licensed under [MIT](LICENSE).

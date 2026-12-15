@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { ConfigurationError, validateConfiguration, validatePreviewPrompt } from "./configuration.mjs";
 
-export async function startHistoryServer({ history, currentSessionId, catalog, preview, models }) {
+export async function startHistoryServer({ history, currentSessionId, catalog, preview, models, updates }) {
     const token = randomBytes(32).toString("hex");
     const assets = new Map(await Promise.all([
         ["", "ui.html", "text/html; charset=utf-8"],
@@ -122,13 +122,13 @@ export async function startHistoryServer({ history, currentSessionId, catalog, p
                 } finally {
                     history.db.exec("ROLLBACK");
                 }
-                return json(200, { ...snapshot, sessionId, list, record, version, configuration: history.configuration() });
+                return json(200, { ...snapshot, sessionId, list, record, version, configuration: history.configuration(), update: updates?.status() ?? null });
             }
             if (req.method === "GET" && route === "api/records") {
                 return json(200, history.list(url.searchParams.get("sessionId"), Number(url.searchParams.get("page") || 0), url.searchParams.get("kind") || "all"));
             }
             if (req.method === "GET" && route === "api/record") return json(200, history.get(url.searchParams.get("id")));
-            if (req.method === "POST" && ["api/clear", "api/retention", "api/configuration", "api/preview"].includes(route)) {
+            if (req.method === "POST" && ["api/clear", "api/retention", "api/configuration", "api/preview", "api/updates/dismiss"].includes(route)) {
                 if (req.headers["content-type"] !== "application/json") return json(415, { error: "JSON body required." });
                 const chunks = [];
                 let length = 0;
@@ -145,6 +145,10 @@ export async function startHistoryServer({ history, currentSessionId, catalog, p
                     throw error;
                 }
                 if (!input || typeof input !== "object" || Array.isArray(input)) return json(400, { error: "JSON object required." });
+                if (route === "api/updates/dismiss") {
+                    if (!updates) return json(503, { error: "Plugin update checks are unavailable in this host." });
+                    return json(200, updates.dismiss(input.version));
+                }
                 if (route === "api/configuration") return json(200, history.saveConfiguration(input.config, input.expectedRevision));
                 if (route === "api/preview") {
                     validatePreviewPrompt(input.prompt);

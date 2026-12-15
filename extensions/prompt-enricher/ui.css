@@ -96,6 +96,15 @@ pre { margin: 0; padding: 20px; white-space: pre-wrap; overflow-wrap: anywhere; 
 .added { background: var(--true-color-green-muted, color-mix(in srgb, var(--success) 15%, var(--surface))); color: var(--ink); }
 .removed { background: var(--true-color-red-muted, color-mix(in srgb, var(--danger) 15%, var(--surface))); color: var(--ink); }
 #error { padding: 12px 24px; color: var(--danger); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+#update-banner { padding: 16px 24px; background: var(--selected); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.update-heading, .update-command { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.update-heading button { margin-left: auto; }
+.update-command { margin-top: 10px; }
+#update-banner code { font-family: var(--font-mono, monospace); }
+#update-banner details { margin-top: 6px; color: var(--muted); }
+#update-banner summary { cursor: pointer; }
+#update-banner a, #update-error a { color: var(--accent); }
+#update-error { padding: 12px 24px; border-bottom: 1px solid var(--border); color: var(--muted); overflow-wrap: anywhere; }
 #settings-toggle { margin-left: auto; font-weight: 600; }
 #settings-toggle[aria-expanded=true] { color: var(--accent); background: var(--selected); border-color: var(--accent); }
 .settings-content { max-width: 1040px; margin: 0 auto; padding: 28px 32px 48px; }

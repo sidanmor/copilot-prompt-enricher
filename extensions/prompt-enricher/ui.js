@@ -9,6 +9,7 @@ let sessions = [], selectedSession, selectedRecord, record, page = 0, revision =
 let controller, viewVersion = "", pollTimer;
 let disposed = false;
 let sessionSignature = "", recordSignature = "", detailSignature = "";
+let updateSignature = "", availableUpdate;
 let currentList;
 let baseConfiguration, latestConfiguration, settingsDirty = false, settingsBusy = "", previewingSettings = false;
 let availableModels = [], modelsLoaded = false, modelsLoading = false;
@@ -126,6 +127,19 @@ function renderRecords(list) {
     }
     updatePromptNavigation();
 }
+function renderUpdate(update) {
+    const signature = JSON.stringify(update ?? null);
+    if (signature === updateSignature) return;
+    updateSignature = signature;
+    availableUpdate = update?.available ? update : null;
+    $("update-banner").hidden = !availableUpdate;
+    $("update-error").hidden = !update?.error;
+    $("update-error-message").textContent = update?.error ? `${update.error} Checks are limited to once every 24 hours.` : "";
+    $("update-feedback").textContent = "";
+    if (!availableUpdate) return;
+    $("update-message").textContent = `Prompt Enricher ${update.latestVersion} is available (installed: ${update.currentVersion}).`;
+    $("update-release").href = update.releaseUrl;
+}
 function updatePromptNavigation() {
     const index = currentList?.records.findIndex((item) => item.id === selectedRecord) ?? -1;
     const position = index < 0 ? -1 : currentList.page * currentList.pageSize + index;
@@ -150,6 +164,7 @@ async function refresh({ forceCatalog = false, direction = "" } = {}) {
         const data = await api(`api/view?${query}`, undefined, request.signal);
         if (current !== revision) return;
         acceptConfiguration(data.configuration);
+        renderUpdate(data.update);
         sessions = data.sessions;
         selectedSession = data.sessionId;
         selectedRecord = data.record?.id;
@@ -407,6 +422,26 @@ async function checkForChanges() {
 }
 $("search").addEventListener("input", renderSessions);
 $("recorded-only").addEventListener("change", renderSessions);
+$("dismiss-update").addEventListener("click", async () => {
+    if (!availableUpdate || $("dismiss-update").disabled) return;
+    $("dismiss-update").disabled = true;
+    try {
+        const update = await api("api/updates/dismiss", { version: availableUpdate.latestVersion });
+        renderUpdate(update);
+        $("settings-toggle").focus();
+        await refresh();
+    } catch (error) {
+        $("update-feedback").textContent = `Could not dismiss this update: ${error.message}`;
+    } finally { $("dismiss-update").disabled = false; }
+});
+$("copy-update").addEventListener("click", async () => {
+    try {
+        await navigator.clipboard.writeText($("update-command").textContent);
+        $("update-feedback").textContent = "Copied. Run in your terminal, then reload or restart sessions.";
+    } catch (error) {
+        $("update-feedback").textContent = `Could not copy: ${error.message}. Select the command to copy manually.`;
+    }
+});
 $("refresh").addEventListener("click", () => refresh({ forceCatalog: true }));
 $("show-diff").addEventListener("change", renderDetail);
 $("kind").addEventListener("change", () => { page = 0; selectedRecord = null; refresh(); });

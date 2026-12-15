@@ -13,6 +13,17 @@
     <button id="settings-toggle" type="button" aria-expanded="false" aria-controls="settings-panel">Settings</button>
     <div class="live"><span></span><span id="sync-status">Local history</span><button id="refresh" title="Refresh history">Refresh</button></div>
   </header>
+  <section id="update-banner" aria-label="Plugin update" hidden>
+    <div class="update-heading">
+      <strong id="update-message" role="status"></strong>
+      <a id="update-release" target="_blank" rel="noopener noreferrer">Release notes</a>
+      <button id="dismiss-update" type="button" aria-label="Dismiss this plugin version">Dismiss this version</button>
+    </div>
+    <div class="update-command"><code id="update-command">copilot plugin update prompt-enricher@sidanmor-prompt-enricher</code><button id="copy-update" type="button">Copy command</button><span id="update-feedback" role="status"></span></div>
+    <p>Run the command in your terminal, then reload or restart existing sessions. This does not install updates automatically.</p>
+    <details><summary>Installed directly from the repository?</summary><p>Use <code>copilot plugin update prompt-enricher</code> instead, then reload or restart sessions.</p></details>
+  </section>
+  <div id="update-error" role="status" hidden><span id="update-error-message"></span> <a href="https://github.com/sidanmor/copilot-prompt-enricher/releases" target="_blank" rel="noopener noreferrer">Check releases</a></div>
   <div id="error" role="alert" hidden></div>
   <div id="history-panel" class="layout">
     <aside id="sessions-panel" class="sessions">
