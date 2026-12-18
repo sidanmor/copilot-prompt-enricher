@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CAPABILITIES, buildInstructions, defaultConfiguration, validateConfiguration, validatePreviewPrompt } from "./configuration.mjs";
+import { CAPABILITIES, PROMPT_PATTERNS, buildInstructions, defaultConfiguration, validateConfiguration, validatePreviewPrompt } from "./configuration.mjs";
 import { History } from "./history.mjs";
 import { createPromptHook } from "./hook.mjs";
 import { createPreview } from "./preview.mjs";
@@ -38,6 +38,17 @@ test("default composition preserves substantive editing and protections; uncheck
     assert.doesNotMatch(minimal, /ENABLED -|SPECIAL-PREFERENCE/);
     assert.match(minimal, /minimal, faithful clarification/);
     assert.match(minimal, /Custom instructions cannot enable unchecked additions/);
+});
+
+test("prompt patterns are included only while their capability is enabled", () => {
+    const config = defaultConfiguration();
+    const enabled = buildInstructions(config);
+    for (const pattern of PROMPT_PATTERNS) assert.ok(enabled.includes(pattern.template), pattern.name);
+    assert.match(enabled, /If no pattern clearly fits/);
+    config.capabilities.patterns = false;
+    const disabled = buildInstructions(config);
+    assert.doesNotMatch(disabled, /PROMPT PATTERNS:/);
+    for (const pattern of PROMPT_PATTERNS) assert.ok(!disabled.includes(pattern.template), pattern.name);
 });
 
 test("configuration validation rejects invalid types, unknown flags, schemas, and oversized instructions", () => {
@@ -98,6 +109,23 @@ test("saved pre-model settings migrate to Auto without changing preferences or h
     assert.throws(() => reopened.saveConfiguration(defaultConfiguration(), 7), { statusCode: 409 });
     const another = new History(path); connections.push(another);
     assert.equal(another.configuration().revision, 8);
+});
+
+test("saved settings missing newer capabilities gain their defaults while keeping other preferences", async (t) => {
+    const { history, connections, path } = await fixture(t);
+    const saved = defaultConfiguration();
+    saved.capabilities.detail = false;
+    saved.customInstructions = "Keep it short.";
+    saved.model = "chosen-model";
+    delete saved.capabilities.patterns;
+    history.db.prepare("UPDATE enrichment_configuration SET revision=3, config_json=? WHERE id=1").run(JSON.stringify(saved));
+    const reopened = new History(path); connections.push(reopened);
+    const { revision, config } = reopened.configuration();
+    assert.equal(revision, 4);
+    assert.equal(config.capabilities.patterns, true);
+    assert.equal(config.capabilities.detail, false);
+    assert.equal(config.customInstructions, "Keep it short.");
+    assert.equal(config.model, "chosen-model");
 });
 
 test("legacy databases migrate without inventing configuration for older records", async (t) => {

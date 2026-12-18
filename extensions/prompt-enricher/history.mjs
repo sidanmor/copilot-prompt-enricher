@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { extractUserText } from "./user-text.mjs";
-import { ConfigurationError, defaultConfiguration, INSTRUCTION_VERSION, validateConfiguration } from "./configuration.mjs";
+import { CAPABILITIES, ConfigurationError, defaultConfiguration, INSTRUCTION_VERSION, validateConfiguration } from "./configuration.mjs";
 
 export class History {
     constructor(path) {
@@ -34,10 +34,14 @@ export class History {
             this.db.prepare("INSERT OR IGNORE INTO enrichment_configuration VALUES (1, 0, ?)").run(JSON.stringify(defaultConfiguration()));
             const saved = this.db.prepare("SELECT config_json FROM enrichment_configuration WHERE id=1").get();
             const config = JSON.parse(saved.config_json);
-            if (config?.schemaVersion === 1 && !Object.hasOwn(config, "model")) {
-                const upgraded = validateConfiguration({ ...config, schemaVersion: 2, model: "auto" });
+            let upgraded = config;
+            if (config?.schemaVersion === 1 && !Object.hasOwn(config, "model")) upgraded = { ...config, schemaVersion: 2, model: "auto" };
+            const flags = upgraded?.capabilities;
+            const missing = flags && typeof flags === "object" ? CAPABILITIES.filter(({ id }) => !Object.hasOwn(flags, id)) : [];
+            if (missing.length) upgraded = { ...upgraded, capabilities: { ...flags, ...Object.fromEntries(missing.map((item) => [item.id, item.default])) } };
+            if (upgraded !== config) {
                 this.db.prepare("UPDATE enrichment_configuration SET config_json=?, revision=revision+1 WHERE id=1")
-                    .run(JSON.stringify(upgraded));
+                    .run(JSON.stringify(validateConfiguration(upgraded)));
             }
             this.db.exec("COMMIT");
         } catch (error) {

@@ -84,7 +84,7 @@ function renderDetail() {
         : "Settings not recorded for this entry.";
     $("record-settings-text").hidden = !snapshot;
     $("record-settings-text").textContent = snapshot
-        ? [...CAPABILITIES.map(({ id, label }) => `${snapshot.config.capabilities[id] ? "On" : "Off"}: ${label}`),
+        ? [...CAPABILITIES.map(({ id, label }) => `${!Object.hasOwn(snapshot.config.capabilities, id) ? "Not recorded" : snapshot.config.capabilities[id] ? "On" : "Off"}: ${label}`),
             "", `Enrichment model: ${snapshot.config.model ?? "auto (legacy default)"}`,
             "", "Additional instructions:", snapshot.config.customInstructions || "(none)"].join("\n")
         : "";

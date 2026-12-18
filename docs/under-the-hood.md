@@ -163,8 +163,11 @@ tracks hook notifications, not a complete log of preview or bypass activity.
 ### Shared preferences and draft previews
 
 The browser and server import the same capability definitions, defaults, and
-validators from `configuration.mjs`. Six core improvements default on; examples,
-trade-offs, and extra verification default off. Custom preferences default empty
+validators from `configuration.mjs`. Seven core improvements default on, including
+prompt patterns; examples, trade-offs, and extra verification default off. When
+prompt patterns are enabled, `buildInstructions()` appends the ten
+`PROMPT_PATTERNS` templates and matching rules to the worker's system message.
+Custom preferences default empty
 and are limited to 2,000 JavaScript string code units. Unknown flags, unsupported
 schemas, and non-boolean choices are rejected rather than silently ignored.
 
@@ -212,8 +215,8 @@ transcripts, runtime data, backups, or every possible filesystem copy.
 [`history.mjs`](../extensions/prompt-enricher/history.mjs) stores records with a
 random UUID, source session ID, `submission`/`preview` kind, original text,
 enriched text, status, timestamps, duration, error, and instruction version.
-New model requests include their configuration snapshot and use `configurable-v1`
-as their instruction-version label. Legacy records retain `detailed-v1` and no
+New model requests include their configuration snapshot and use `configurable-v2`
+as their instruction-version label (`configurable-v1` before prompt patterns). Legacy records retain `detailed-v1` and no
 invented snapshot. Schema migration adds a nullable JSON column under a write
 transaction so simultaneous providers cannot race the column migration.
 Duration measures the recorded operation, not model inference alone.
@@ -224,6 +227,10 @@ and advancing the saved revision. Historical JSON snapshots are not rewritten.
 Older panels must reload; version-1 saves are rejected instead of erasing a model
 selection they cannot represent. **Settings used** displays the captured model,
 or identifies Auto as the legacy default for pre-model snapshots.
+
+Saved settings missing a newer capability, such as prompt patterns, gain that
+capability's default at startup, keeping other choices and advancing the revision.
+Older snapshots show such capabilities as **Not recorded**.
 
 `finish()` updates only a still-`enriching` row. Clearing a session while a request
 is running cannot resurrect its deleted record. Defaults retain 30 days; allowed

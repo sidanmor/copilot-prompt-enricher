@@ -186,6 +186,7 @@ switched to Auto. Model availability, cost, and latency vary by account and poli
 
 | Capability | Default |
 | --- | --- |
+| Apply matching prompt patterns | On |
 | Clarify the objective | On |
 | Structure requirements and deliverables | On |
 | Expand useful detail | On |
@@ -200,6 +201,30 @@ Additional instructions start empty. Unchecking a capability stops proactive
 additions, not requirements in your original prompt. With all capabilities off,
 the editor still makes a minimal clarification. Use `/enricher off` to bypass it.
 
+### Prompt patterns
+
+With **Apply matching prompt patterns** on, the editor checks whether your
+prompt clearly matches one of ten patterns. If it does, it rewrites the prompt
+on that pattern's structure, fills in your details, and adds other helpful
+guidance. Prompts that match none, such as most coding tasks, are improved normally.
+Your own deliverables, counts, and constraints always win over a template.
+
+| Pattern | Used when you... | Structure |
+| --- | --- | --- |
+| Problem Solver | describe a problem you're struggling with | Root causes vs. symptoms, what you control, root-cause solutions |
+| Professional Editor | ask to edit or rewrite your text | Weak wording, repetition, weak claims; sharper rewrite in your style |
+| Future Simulator | consider an action or decision | Optimistic, pessimistic, and most likely scenarios, and how to improve odds |
+| Expose My Blind Spots | want critique of your thinking | Biases, unsupported assumptions, alternative perspectives |
+| Personal Tutor | want to learn a topic | Basics to advanced, examples, exercises, understanding checks |
+| Creative Engine | ask for ideas | 15 non-obvious ideas ranked by novelty, potential, feasibility; top three developed |
+| Researcher | ask for in-depth analysis | Facts vs. interpretations vs. assumptions, gaps, evidence strength |
+| Time Optimizer | share tasks or habits | Time wasters, what to eliminate or automate, a better routine |
+| Team of Experts | face a multi-faceted problem | Five expert views, agreements, disagreements, combined solution |
+| Self-Critical Answer Checker | ask a question where accuracy matters | Answer, self-critique, then an improved answer |
+
+The templates are defined in `PROMPT_PATTERNS` in
+[`configuration.mjs`](extensions/prompt-enricher/configuration.mjs).
+
 ![Prompt Enricher Settings showing six enabled core improvements, three optional additions, custom instructions, and draft preview controls.](docs/images/prompt-enricher-settings.png)
 
 ### Save, discard, and restore
@@ -209,7 +234,7 @@ the editor still makes a minimal clarification. Use `/enricher off` to bypass it
 | **Preview enrichment** | Uses the unsaved draft and a sample of up to 12,000 characters. Uses Copilot, records a preview in this panel's session, but saves no settings and submits no task. |
 | **Save changes** | Applies the draft to future eligible requests across enabled local sessions sharing the same Copilot home. Makes no model call. |
 | **Discard changes** | Replaces unsaved edits with the latest saved settings. Confirm when prompted. |
-| **Restore defaults** | Resets the draft to Auto, six on / three off, and empty instructions. Save to apply, or discard to cancel. |
+| **Restore defaults** | Resets the draft to Auto, seven on / three off, and empty instructions. Save to apply, or discard to cancel. |
 
 The `prompt_enricher` tool uses **saved** settings, not the canvas draft.
 Keep custom instructions about editing style; never include secrets, credentials,

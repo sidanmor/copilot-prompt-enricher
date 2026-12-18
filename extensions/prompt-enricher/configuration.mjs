@@ -1,8 +1,33 @@
-export const INSTRUCTION_VERSION = "configurable-v1";
+export const INSTRUCTION_VERSION = "configurable-v2";
 export const CUSTOM_INSTRUCTIONS_LIMIT = 2000;
 export const PREVIEW_PROMPT_LIMIT = 12000;
 
+export const PROMPT_PATTERNS = [
+    { name: "Problem Solver", matches: "the user describes a problem, recurring difficulty, or situation they are struggling with and wants help resolving it",
+        template: "I am dealing with [problem]. Don't suggest an immediate solution. Analyze the root cause of the problem, distinguish between causes and symptoms, identify what is within my control, and propose solutions that address the root cause." },
+    { name: "Professional Editor", matches: "the user asks to review, edit, improve, proofread, or rewrite their own text",
+        template: "Review the text I send you. Identify weak wording, repetitions, unconvincing claims, and redundant sentences. Rewrite it in a sharper, more natural, and more persuasive way, without losing my personal writing style." },
+    { name: "Future Simulator", matches: "the user is considering an action or decision and asks what might happen, whether to do it, or how it could turn out",
+        template: "I am considering taking [action]. Present three possible scenarios: optimistic, pessimistic, and most likely. Explain what could lead to each scenario and how I can increase the likelihood of achieving the desired outcome." },
+    { name: "Expose My Blind Spots", matches: "the user shares their opinion, reasoning, belief, or plan and asks for critique, a sanity check, or what they are missing",
+        template: "Analyze my way of thinking about [topic]. Identify cognitive biases, assumptions that aren't supported by facts, and blind spots I might be overlooking. Present alternative perspectives and explain how they could change my conclusions." },
+    { name: "Personal Tutor", matches: "the user wants to learn, understand, or be taught a subject or skill",
+        template: "Teach me [topic] from the basics to an advanced level. Use real-life examples, simple comparisons, and practical exercises. Check my understanding before moving on to the next stage, and adapt your explanations to my level." },
+    { name: "Creative Engine", matches: "the user asks for ideas, brainstorming, names, or creative options for a goal",
+        template: "I need ideas for [goal]. Don't suggest obvious or predictable ideas. Generate 15 original ideas, rank them by novelty, potential, and feasibility, and develop the three most promising ones." },
+    { name: "Researcher", matches: "the user asks for in-depth analysis, research, or evaluation of a topic, claim, or document",
+        template: "Analyze [topic/document] in depth. Distinguish between established facts, interpretations, and assumptions. Identify missing information and claims that require verification. Present your conclusions and explain how strongly they are supported by the available evidence." },
+    { name: "Time Optimizer", matches: "the user shares tasks, a schedule, routines, or habits and wants to use time better or be more productive",
+        template: "Here is my task list and daily habits: [list]. Analyze how I spend my time, identify what wastes most of my time, determine what can be eliminated, and identify what can be automated. Build me a more efficient and practical work routine." },
+    { name: "Team of Experts", matches: "the user faces a complex, multi-faceted problem or decision that benefits from several disciplines' viewpoints",
+        template: "Analyze [problem] from the perspectives of five experts from different fields. Explain how each expert would approach the problem, where they agree and disagree, and how their insights can be combined into one comprehensive solution." },
+    { name: "Self-Critical Answer Checker", matches: "the user asks a factual, technical, or advisory question where accuracy matters, or asks to double-check an answer",
+        template: "After answering my question, critically review your own answer. Identify potential errors, weak arguments, missing information, and unsupported assumptions. Then provide a more accurate, improved, and useful version of your answer." },
+];
+
 export const CAPABILITIES = [
+    { id: "patterns", label: "Apply matching prompt patterns", description: "Restructure prompts that clearly match a known pattern, such as Problem Solver or Personal Tutor.", default: true,
+        instruction: "When sourceText clearly matches one of the PROMPT PATTERNS below, build the improved prompt on that pattern's structure, then enrich it with any extra guidance you judge helpful for this request." },
     { id: "objective", label: "Clarify the objective", description: "Make the intended outcome and supplied context clearer.", default: true,
         instruction: "State the objective and relevant context supplied by the user clearly." },
     { id: "structure", label: "Structure requirements and deliverables", description: "Organize constraints and expected outputs into useful sections.", default: true,
@@ -106,5 +131,28 @@ simple questions unnecessarily long. Omit empty sections.
 CAPABILITY SETTINGS:
 ${CAPABILITIES.map((item) => config.capabilities[item.id]
         ? `ENABLED - ${item.label}: ${item.instruction}`
-        : `DISABLED - ${item.label}: Do not proactively add this; custom instructions cannot re-enable it.`).join("\n")}`;
+        : `DISABLED - ${item.label}: Do not proactively add this; custom instructions cannot re-enable it.`).join("\n")}${config.capabilities.patterns ? `
+
+${buildPatternInstructions()}` : ""}`;
+}
+
+function buildPatternInstructions() {
+    return `PROMPT PATTERNS:
+First decide whether the source text's primary intent clearly matches one pattern.
+If it does, rewrite the prompt using that pattern's template: replace bracketed
+placeholders with the user's actual problem, action, topic, text, goal, list, or
+question, then add extra instructions that would further improve the result, such
+as context, constraints, audience, or output format supported by the source text.
+Keep a bracketed placeholder only when the user did not supply that information.
+A matched template's structure is an approved addition despite the scope rule
+above; anything beyond it stays subject to the fixed protections.
+The user's request outranks the template: keep requested deliverables, numbers,
+and constraints when they differ (for example, a requested fix or count), and
+adapt template wording that would contradict them. Combine patterns only when the
+request genuinely needs both; otherwise choose the one best fitting the primary
+intent. If no pattern clearly fits, such as most direct coding, implementation,
+or short conversational requests, improve the prompt normally without forcing
+a pattern. Do not mention the pattern name unless it adds clarity.
+${PROMPT_PATTERNS.map((pattern, index) => `${index + 1}. ${pattern.name} - use when ${pattern.matches}.
+   Template: "${pattern.template}"`).join("\n")}`;
 }
