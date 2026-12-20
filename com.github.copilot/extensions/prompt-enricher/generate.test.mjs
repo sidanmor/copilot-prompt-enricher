@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createEnrichmentService } from "./generate.mjs";
 import { defaultConfiguration } from "./configuration.mjs";
+import { createPromptHook } from "./hook.mjs";
 
 test("workers use the captured model or Auto by default without changing isolation", async () => {
     const sessions = [], prompts = [];
@@ -13,7 +14,12 @@ test("workers use the captured model or Auto by default without changing isolati
             return {
                 createSession: async (options) => {
                     sessions.push(options);
-                    return { sendAndWait: async (input) => { prompts.push(JSON.parse(input.prompt)); return { data: { content: " Improved prompt " } }; } };
+                    return { sendAndWait: async (input) => {
+                        const [task, source] = input.prompt.split("\n\n");
+                        assert.match(task, /Edit the sourceText .* into advisory context for the main assistant/);
+                        prompts.push(JSON.parse(source));
+                        return { data: { content: '{"advisoryContext":" Improved prompt "}' } };
+                    } };
                 },
                 forceStop: async () => { stops++; },
             };
@@ -35,6 +41,37 @@ test("workers use the captured model or Auto by default without changing isolati
     assert.deepEqual(sessions[0].permissions.onRequest(), { kind: "reject" });
     assert.deepEqual(prompts[0], { sourceText: "Explain only.", customInstructions: "Keep the original restriction." });
     assert.equal(stops, 2);
+});
+
+test("implementation follow-ups defer the target to the conversation without rewriting the message or calling a model", async () => {
+    const service = createEnrichmentService({ createClient: () => assert.fail("No model needed") });
+    const hook = createPromptHook({ isEnabled: () => true, generate: service.generateContext, notify: async () => {} });
+    for (const prompt of ["let's implement", "  Let\u2019s implement!  ", "Go ahead and implement that.", "Implement it"]) {
+        const result = await hook({ prompt });
+        assert.equal(result.modifiedPrompt, undefined);
+        assert.match(result.additionalContext, /Resolve what to implement from the existing conversation/);
+        assert.match(result.additionalContext, /preserve the scope and constraints/);
+        assert.doesNotMatch(result.additionalContext, /\?/);
+    }
+});
+
+test("a specific task still uses model enrichment and answer-shaped output is not attached", async () => {
+    let content = '{"advisoryContext":"Keep the CSV export limited to visible rows."}';
+    const messages = [];
+    const service = createEnrichmentService({
+        createClient: async () => ({
+            createSession: async () => ({ sendAndWait: async () => ({ data: { content } }) }),
+            forceStop: async () => {},
+        }),
+    });
+    const hook = createPromptHook({ isEnabled: () => true, generate: service.generateContext, notify: async (message) => messages.push(message) });
+    const request = { prompt: "Let's implement CSV export for visible rows." };
+    assert.match((await hook(request)).additionalContext, /Keep the CSV export limited to visible rows/);
+    for (const reply of ["What should we implement? Please provide the goal.", '{"answer":"Use this implementation."}']) {
+        content = reply;
+        assert.equal(await hook(request), undefined);
+        assert.match(messages.at(-1), /original message unchanged.*expected format/);
+    }
 });
 
 test("unavailable models fail explicitly, without falling back to Auto, and stop the worker", async () => {

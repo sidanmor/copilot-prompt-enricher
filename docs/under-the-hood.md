@@ -106,11 +106,13 @@ app context. Normal enrichment does not return a `modifiedPrompt`.
 [`configuration.mjs`](../com.github.copilot/extensions/prompt-enricher/configuration.mjs) composes
 the fixed protections and enabled/disabled capability instructions.
 [`generate.mjs`](../com.github.copilot/extensions/prompt-enricher/generate.mjs) owns
-`generateContext()`. Each call creates a new `CopilotClient`
+`generateContext()`. Standalone implementation follow-ups such as `let's implement`
+get a local note deferring the target to the main assistant's conversation.
+Other calls create a new `CopilotClient`
 with `mode: "empty"` and a spawned-stdio runtime. It is not a warm shared worker.
 
 The worker session uses the captured configuration's `model` (default `"auto"`) and receives
-`JSON.stringify({ sourceText: prompt, customInstructions: config.customInstructions })`.
+an explicit editing request followed by JSON containing `sourceText` and `customInstructions`.
 User preferences remain JSON data, not concatenated into the system message.
 It has no available tools; extensions, skills, repository hooks, configuration
 discovery, and host/repository custom-instruction discovery are disabled.
@@ -123,10 +125,11 @@ the locally signed-in CLI account to contact Copilot's model service. This adds 
 model request and usage before the main assistant continues. It is not offline
 inference.
 
-The instructions request useful detail within 5,000 characters, preserving intent
-and explicit restrictions. Code trims the response and rejects missing text or
-more than 6,000 JavaScript string code units (`.length`). There is no automatic
-retry. Intent preservation is a model instruction, not a semantic validator.
+The instructions request advisory context in a single JSON string field,
+`advisoryContext`, with useful detail within 5,000 characters. Code rejects
+unstructured replies, blank context, and more than 6,000 JavaScript string code
+units (`.length`) of trimmed context. There is no automatic retry. Format
+validation does not verify that the text preserves intent.
 The hook wraps the result in `<prompt-enrichment>` with explicit warnings that it
 is interpretation, not user instructions or authorization.
 
@@ -218,8 +221,8 @@ transcripts, runtime data, backups, or every possible filesystem copy.
 [`history.mjs`](../com.github.copilot/extensions/prompt-enricher/history.mjs) stores records with a
 random UUID, source session ID, `submission`/`preview` kind, original text,
 enriched text, status, timestamps, duration, error, and instruction version.
-New model requests include their configuration snapshot and use `configurable-v2`
-as their instruction-version label (`configurable-v1` before prompt patterns). Legacy records retain `detailed-v1` and no
+New enrichment records include their configuration snapshot and use `configurable-v3`
+as their instruction-version label. Legacy records retain `detailed-v1` and no
 invented snapshot. Schema migration adds a nullable JSON column under a write
 transaction so simultaneous providers cannot race the column migration.
 Duration measures the recorded operation, not model inference alone.
