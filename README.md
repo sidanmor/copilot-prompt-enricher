@@ -386,8 +386,9 @@ copilot --plugin-dir . plugin list --json
 
 The plugin uses an [Agent Plugins 1.0](https://agent-plugins.org/specification)
 manifest. Copilot loads the executable extension from the fixed
-`com.github.copilot/extensions/prompt-enricher/` directory; the manifest's
-`extensions.com.github.copilot.logo` points to that extension's `assets/preview.png`.
+`com.github.copilot/extensions/prompt-enricher/` directory. The manifest's
+`extensions.com.github.copilot.logo` is `assets/preview.png`; keep the copies at the
+plugin root and in the extension's `assets/` identical.
 `extension.mjs` eagerly registers the hook, tool, command, and canvas so automatic
 enrichment works before opening the panel. See the [internals guide](docs/under-the-hood.md)
 before changing activation.
