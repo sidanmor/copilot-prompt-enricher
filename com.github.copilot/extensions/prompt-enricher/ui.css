@@ -28,7 +28,7 @@ input[type=search] { width: 100%; min-width: 0; }
 [hidden] { display: none !important; }
 header { position: sticky; top: 0; z-index: 10; flex-shrink: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: 16px 28px; background: var(--surface); border-bottom: 1px solid var(--border); gap: 16px 20px; }
 .heading { display: flex; gap: 12px; align-items: center; min-width: 0; }
-.mark { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; background: var(--accent); color: var(--surface); font-weight: 700; border-radius: 12px; letter-spacing: -.3px; }
+.mark { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; background: var(--accent); color: var(--surface); border-radius: 12px; }
 h1, h2, h3 { font-family: var(--font-sans-display, var(--font-sans, system-ui, sans-serif)); }
 h1 { font-size: var(--text-title-large, 18px); font-weight: var(--font-weight-semibold, 650); line-height: var(--leading-title-large, normal); margin: 0; letter-spacing: -.5px; }
 h2 { font-size: inherit; font-weight: var(--font-weight-semibold, 600); margin: 0; overflow-wrap: anywhere; letter-spacing: -.3px; }

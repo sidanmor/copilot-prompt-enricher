@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { setImmediate } from "node:timers/promises";
 import { defaultConfiguration } from "./configuration.mjs";
 
@@ -65,6 +66,23 @@ async function setupUI(t, view = {}) {
     await setImmediate();
     return { get, styles, classes, windowListeners };
 }
+
+test("header renders a decorative layered prompt icon in the badge color", async () => {
+    const [html, css] = await Promise.all(
+        ["ui.html", "ui.css"].map((file) => readFile(new URL(file, import.meta.url), "utf8")),
+    );
+    const header = html.match(/<header>([\s\S]*?)<\/header>/)?.[1] ?? "";
+    const icon = header.match(/<div class="mark" aria-hidden="true">\s*(<svg\b[\s\S]*?<\/svg>)\s*<\/div>/)?.[1];
+    assert.ok(icon, "expected a decorative inline SVG in the header badge");
+    const outline = icon.match(/<g\b[^>]*\bstroke="currentColor"[^>]*>([\s\S]*?)<\/g>/)?.[1];
+    assert.ok(outline, "bubble outlines should inherit the badge color");
+    assert.equal(outline.match(/<path\b/g)?.length, 2, "expected two bubble outlines");
+    assert.match(outline, /<line\b/, "expected a text line");
+    assert.match(icon, /<path\b[^>]*\bfill="currentColor"/, "spark should inherit the badge color");
+    const badgeStyle = css.match(/\.mark\s*\{([^}]+)\}/)?.[1] ?? "";
+    assert.match(badgeStyle, /\bbackground:\s*var\(--accent\)/);
+    assert.match(badgeStyle, /(?:^|;)\s*color:\s*var\(--surface\)/);
+});
 
 test("history renders when settings cannot load and Settings explains why editing is disabled", async (t) => {
     const { get } = await setupUI(t, {
