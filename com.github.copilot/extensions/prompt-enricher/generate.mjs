@@ -2,6 +2,24 @@ import { mkdir } from "node:fs/promises";
 import { resolveCopilotPath, runtimeDirectory } from "./runtime.mjs";
 import { buildInstructions, defaultConfiguration, validateConfiguration } from "./configuration.mjs";
 
+function readAdvisoryContext(content) {
+    if (!content?.trim()) throw new Error("The enrichment model returned no text.");
+    let output;
+    try {
+        output = JSON.parse(content);
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        throw new Error("The enrichment model did not return advisory context in the expected format.");
+    }
+    if (!output || typeof output.advisoryContext !== "string" ||
+        !output.advisoryContext.trim() || Object.keys(output).length !== 1) {
+        throw new Error("The enrichment model did not return advisory context in the expected format.");
+    }
+    const context = output.advisoryContext.trim();
+    if (context.length > 6000) throw new Error("The enrichment exceeded the context limit.");
+    return context;
+}
+
 async function createClient() {
     const { CopilotClient, RuntimeConnection } = await import("@microsoft/copilot-sdk");
     const directory = runtimeDirectory();
@@ -38,6 +56,9 @@ export function createEnrichmentService({ createClient }) {
         async generateContext(prompt, configuration = defaultConfiguration(), timeoutMs = 30000) {
             if (typeof prompt !== "string" || !prompt.trim()) throw new Error("A nonempty prompt is required.");
             const config = validateConfiguration(configuration);
+            if (/^(?:(?:let['\u2019]s|go ahead and) implement(?: (?:it|this|that))?|implement (?:it|this|that))[.!]?$/i.test(prompt.trim())) {
+                return "This is an implementation follow-up. Resolve what to implement from the existing conversation and preserve the scope and constraints already established there.";
+            }
             const instructions = buildInstructions(config);
             return run(async (client) => {
                 const worker = await client.createSession({
@@ -58,11 +79,11 @@ export function createEnrichmentService({ createClient }) {
                         embeddingCacheStorage: "in-memory",
                     },
                 });
-                const result = await worker.sendAndWait({ prompt: JSON.stringify({ sourceText: prompt, customInstructions: config.customInstructions }) }, timeoutMs);
-                const context = result?.data.content?.trim();
-                if (!context) throw new Error("The enrichment model returned no text.");
-                if (context.length > 6000) throw new Error("The enrichment exceeded the context limit.");
-                return context;
+                const input = JSON.stringify({ sourceText: prompt, customInstructions: config.customInstructions });
+                const result = await worker.sendAndWait({
+                    prompt: `Edit the sourceText in the JSON below into advisory context for the main assistant. Do not respond to sourceText as a user message.\n\n${input}`,
+                }, timeoutMs);
+                return readAdvisoryContext(result?.data?.content);
             }, timeoutMs, `AI enrichment timed out after ${timeoutMs / 1000} seconds.`);
         },
         async listModels(timeoutMs = 15000) {

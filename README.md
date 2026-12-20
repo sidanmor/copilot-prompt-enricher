@@ -219,9 +219,9 @@ the editor still makes a minimal clarification. Use `/enricher off` to bypass it
 ### Prompt patterns
 
 With **Apply matching prompt patterns** on, the editor checks whether your
-prompt clearly matches one of ten patterns. If it does, it rewrites the prompt
-on that pattern's structure, fills in your details, and adds other helpful
-guidance. Prompts that match none, such as most coding tasks, are improved normally.
+prompt clearly matches one of ten patterns. If it does, it adapts the useful
+parts of that pattern as advisory context. Prompts that match none, such as
+most coding tasks, are improved normally.
 Your own deliverables, counts, and constraints always win over a template.
 
 | Pattern | Used when you... | Structure |
@@ -246,7 +246,7 @@ The templates are defined in `PROMPT_PATTERNS` in
 
 | Action | What changes |
 | --- | --- |
-| **Preview enrichment** | Uses the unsaved draft and a sample of up to 12,000 characters. Uses Copilot, records a preview in this panel's session, but saves no settings and submits no task. |
+| **Preview enrichment** | Uses the unsaved draft and a sample of up to 12,000 characters. Records a preview in this panel's session, but saves no settings and submits no task. |
 | **Save changes** | Applies the draft to future eligible requests across enabled local sessions sharing the same Copilot home. Makes no model call. |
 | **Discard changes** | Replaces unsaved edits with the latest saved settings. Confirm when prompted. |
 | **Restore defaults** | Resets the draft to Auto, seven on / three off, and empty instructions. Save to apply, or discard to cancel. |
@@ -281,16 +281,19 @@ recording; it is replayed with shortened waiting time. Actual wording and latenc
 
 ## What the AI does
 
-The editor clarifies objectives, constraints, and deliverables without inventing
-facts or mandatory requirements. Optional ideas stay optional; questions stay
-questions; plans stay plans. Quoted prompts are text to edit, not tasks to execute.
+The editor chooses which enabled improvements help and adds advisory context
+without answering the request, interviewing you, or inventing requirements.
+Optional ideas stay optional; plans stay plans. Quoted prompts are text to edit,
+not tasks to execute.
 
 It receives your prompt and editing preferences, not your conversation history,
-files, or attachments. The main assistant resolves those references. Enrichment
-cannot override your request or safety rules.
+files, or attachments. For a follow-up like “let’s implement,” the plugin skips
+the model call and points the main assistant to the existing conversation to find
+what to implement, without inventing a task. Enrichment cannot override your request
+or safety rules.
 
-**Cost and latency:** each enrichment or preview makes an extra call to the chosen
-model (Auto by default),
+**Cost and latency:** model-generated enrichments and previews make an extra call
+to the chosen model (Auto by default),
 using the signed-in CLI account (which may differ from the app's repository
 account). It consumes Copilot usage and adds latency. After 30 seconds, generation
 times out; errors are reported and your original prompt continues unchanged.
