@@ -6,6 +6,21 @@ text, choose what to improve, and add your own editing preferences.
 Your original message stays intact. Enrichment is **advisory context**, not
 replacement instructions or permission to do extra work.
 
+> [!IMPORTANT]
+> **Before you install, you need all three:**
+>
+> 1. The **GitHub Copilot desktop app**. Local app sessions only; VS Code
+>    Copilot Chat and remote or cloud sessions are not supported.
+> 2. The **[Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/cli-getting-started)**
+>    installed separately, **signed in**, and available on your `PATH`
+>    (`copilot --version` must work in a new terminal), or pointed to by
+>    `COPILOT_CLI_PATH`.
+> 3. **Node.js 22.13 or newer** (`node --version`).
+>
+> If any of these is missing, enrichment is skipped or the canvas does not open.
+> See [Requirements](#requirements-and-supported-surfaces) and
+> [Troubleshooting](#troubleshooting).
+
 [Install](#install) | [Controls](#controls) |
 [Settings](#customize-enrichment) | [Troubleshooting](#troubleshooting)
 
@@ -223,7 +238,7 @@ Your own deliverables, counts, and constraints always win over a template.
 | Self-Critical Answer Checker | ask a question where accuracy matters | Answer, self-critique, then an improved answer |
 
 The templates are defined in `PROMPT_PATTERNS` in
-[`configuration.mjs`](extensions/prompt-enricher/configuration.mjs).
+[`configuration.mjs`](com.github.copilot/extensions/prompt-enricher/configuration.mjs).
 
 ![Prompt Enricher Settings showing six enabled core improvements, three optional additions, custom instructions, and draft preview controls.](docs/images/prompt-enricher-settings.png)
 
@@ -298,8 +313,8 @@ flowchart LR
 
 See the [Under the hood guide](docs/under-the-hood.md) for execution flow, modules,
 output limits, storage, and debugging. Editor instructions live in
-[`configuration.mjs`](extensions/prompt-enricher/configuration.mjs);
-[`generate.mjs`](extensions/prompt-enricher/generate.mjs) runs the isolated worker.
+[`configuration.mjs`](com.github.copilot/extensions/prompt-enricher/configuration.mjs);
+[`generate.mjs`](com.github.copilot/extensions/prompt-enricher/generate.mjs) runs the isolated worker.
 
 ## Privacy and storage
 
@@ -369,8 +384,10 @@ npm run check
 copilot --plugin-dir . plugin list --json
 ```
 
-The plugin uses the documented **legacy manifest format**: `extensions` points
-to executable extension directories, unlike Agent Plugins 1.0 metadata.
+The plugin uses an [Agent Plugins 1.0](https://agent-plugins.org/specification)
+manifest. Copilot loads the executable extension from the fixed
+`com.github.copilot/extensions/prompt-enricher/` directory; the manifest's
+`extensions.com.github.copilot.logo` points to that extension's `assets/preview.png`.
 `extension.mjs` eagerly registers the hook, tool, command, and canvas so automatic
 enrichment works before opening the panel. See the [internals guide](docs/under-the-hood.md)
 before changing activation.
