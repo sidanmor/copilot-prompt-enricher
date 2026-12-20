@@ -20,6 +20,7 @@ const canvas = createCanvas({
     id: "prompt-enricher-history",
     displayName: "Prompt Enricher",
     description: "Browse locally recorded original prompts and enriched context across Copilot sessions.",
+    icon: "assets/launcher-icon.png",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     actions: [{
         name: "summary",

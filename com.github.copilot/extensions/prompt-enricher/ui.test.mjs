@@ -84,6 +84,18 @@ test("header renders a decorative layered prompt icon in the badge color", async
     assert.match(badgeStyle, /(?:^|;)\s*color:\s*var\(--surface\)/);
 });
 
+test("the named canvas registers a 16 px PNG launcher icon", async () => {
+    const entry = new URL("./extension.mjs", import.meta.url);
+    const source = await readFile(entry, "utf8");
+    const registration = source.match(/createCanvas\(\{([\s\S]*?)\n\}\)/)?.[1] ?? "";
+    assert.match(registration, /displayName:\s*"Prompt Enricher"/);
+    const path = registration.match(/icon:\s*"(assets\/[^"]+\.png)"/)?.[1];
+    assert.ok(path, "expected a PNG icon path relative to the extension");
+    const png = await readFile(new URL(path, entry));
+    assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [16, 16]);
+});
+
 test("history renders when settings cannot load and Settings explains why editing is disabled", async (t) => {
     const { get } = await setupUI(t, {
         configuration: undefined,

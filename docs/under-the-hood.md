@@ -30,6 +30,8 @@ the two paths: enrichment and history display.
    app envelopes out of older submission originals.
 4. `joinSession()` registers `onUserPromptSubmitted`, `/enricher`, the
    `prompt_enricher` tool, and the `prompt-enricher-history` canvas together.
+   The canvas declaration supplies a 16 px PNG launcher icon relative to
+   `extension.mjs`; Copilot owns the launcher and its “Prompt Enricher” label.
 5. Each extension process starts with `enabled = true` and a fresh `lastResult`.
    These are session-process state, not persistent global preferences. Independent
    session processes share the database file, not these variables.
