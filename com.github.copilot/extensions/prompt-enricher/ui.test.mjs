@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { defaultConfiguration } from "./configuration.mjs";
 
-async function setupUI(t) {
+async function setupUI(t, view = {}) {
     const styles = new Map(), classes = new Set(), windowListeners = new Map();
     function element() {
         const listeners = new Map(), attributes = new Map();
@@ -48,6 +48,7 @@ async function setupUI(t) {
                 configuration, sessions: [], sessionId: "a", record: null,
                 list: { records: [], total: 0, page: 0, pageSize: 25 },
                 version: "0", retentionDays: 30,
+                ...view,
             },
         }),
     };
@@ -64,6 +65,20 @@ async function setupUI(t) {
     await setImmediate();
     return { get, styles, classes, windowListeners };
 }
+
+test("history renders when settings cannot load and Settings explains why editing is disabled", async (t) => {
+    const { get } = await setupUI(t, {
+        configuration: undefined,
+        configurationError: "Invalid saved settings.",
+        sessions: [{ id: "a", name: "Recorded session", count: 1, enrichedCount: 1 }],
+    });
+    assert.equal(get("session-count").textContent, 1);
+    assert.equal(get("session-name").textContent, "Recorded session");
+    assert.equal(get("error").hidden, true);
+    await get("settings-toggle").dispatch("click");
+    assert.equal(get("settings-fields").disabled, true);
+    assert.equal(get("settings-state").textContent, "Settings unavailable: Invalid saved settings.");
+});
 
 test("model availability notice follows draft selection without refreshing models", async (t) => {
     const { get } = await setupUI(t);

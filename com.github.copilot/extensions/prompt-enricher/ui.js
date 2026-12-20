@@ -11,6 +11,7 @@ let disposed = false;
 let sessionSignature = "", recordSignature = "", detailSignature = "";
 let currentList;
 let baseConfiguration, latestConfiguration, settingsDirty = false, settingsBusy = "", previewingSettings = false;
+let configurationError;
 let availableModels = [], modelsLoaded = false, modelsLoading = false;
 const date = (value) => new Date(value).toLocaleString();
 function showError(error) { $("error").hidden = false; $("error").textContent = error.message; }
@@ -149,7 +150,6 @@ async function refresh({ forceCatalog = false, direction = "" } = {}) {
         });
         const data = await api(`api/view?${query}`, undefined, request.signal);
         if (current !== revision) return;
-        acceptConfiguration(data.configuration);
         sessions = data.sessions;
         selectedSession = data.sessionId;
         selectedRecord = data.record?.id;
@@ -160,6 +160,9 @@ async function refresh({ forceCatalog = false, direction = "" } = {}) {
         renderSessions();
         renderRecords(data.list);
         renderDetail();
+        configurationError = data.configurationError;
+        if (data.configuration) acceptConfiguration(data.configuration);
+        else updateSettingsState();
         $("sync-status").textContent = data.catalogLoading ? "Loading session names..." : "Local history";
         if (data.catalogError) showError(new Error(data.catalogError));
         else $("error").hidden = true;
@@ -195,16 +198,19 @@ function populateDraft(snapshot) {
 function updateSettingsState() {
     const conflict = baseConfiguration && latestConfiguration.revision !== baseConfiguration.revision;
     const busy = Boolean(settingsBusy);
-    $("settings-fields").disabled = !baseConfiguration || busy;
-    $("save-settings").disabled = !settingsDirty || busy || conflict;
-    $("discard-settings").disabled = !baseConfiguration || busy || (!settingsDirty && !conflict);
-    $("reset-settings").disabled = !baseConfiguration || busy;
-    $("refresh-models").disabled = !baseConfiguration || busy || modelsLoading;
-    $("preview-settings").disabled = !baseConfiguration || previewingSettings || busy || !$("sample-prompt").value.trim();
+    const unavailable = !baseConfiguration || Boolean(configurationError);
+    $("settings-fields").disabled = unavailable || busy;
+    $("save-settings").disabled = unavailable || !settingsDirty || busy || conflict;
+    $("discard-settings").disabled = unavailable || busy || (!settingsDirty && !conflict);
+    $("reset-settings").disabled = unavailable || busy;
+    $("refresh-models").disabled = unavailable || busy || modelsLoading;
+    $("preview-settings").disabled = unavailable || previewingSettings || busy || !$("sample-prompt").value.trim();
     $("custom-count").textContent = `${$("custom-instructions").value.length} / ${CUSTOM_INSTRUCTIONS_LIMIT}`;
     const model = $("enrichment-model").value;
     $("model-notice").hidden = !modelsLoaded || model === "auto" || availableModels.some((item) => item.id === model);
-    if (baseConfiguration) {
+    if (configurationError) {
+        $("settings-state").textContent = `Settings unavailable: ${configurationError}`;
+    } else if (baseConfiguration) {
         $("settings-state").textContent = settingsBusy
             || (conflict ? "Changed in another panel. Your draft is preserved; discard to load the latest settings."
                 : settingsDirty ? "Unsaved changes" : `Saved revision ${baseConfiguration.revision}`);

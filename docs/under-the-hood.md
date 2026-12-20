@@ -233,7 +233,10 @@ or identifies Auto as the legacy default for pre-model snapshots.
 
 Saved settings missing a newer capability, such as prompt patterns, gain that
 capability's default at startup, keeping other choices and advancing the revision.
-Older snapshots show such capabilities as **Not recorded**.
+Each process reads only the capabilities it knows and preserves other saved
+checkbox values when saving. Older snapshots show capabilities they did not
+capture as **Not recorded**. If saved settings are invalid, the canvas still
+loads history and reports the settings error separately without changing them.
 
 `finish()` updates only a still-`enriching` row. Clearing a session while a request
 is running cannot resurrect its deleted record. Defaults retain 30 days; allowed
@@ -299,7 +302,7 @@ not user-account authentication or an encrypted storage boundary.
 
 | Internal route | Purpose |
 | --- | --- |
-| `GET /api/view` | Sessions, paginated list, selected record, and revision together |
+| `GET /api/view` | Sessions, paginated list, selected record, revision, and either settings or a settings error |
 | `GET /api/version` | Lightweight database/catalog change revision |
 | `GET /api/configuration` | Current saved configuration and revision |
 | `GET /api/models` | Discover enabled models through the signed-in CLI account; no inference task |

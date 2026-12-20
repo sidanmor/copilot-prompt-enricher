@@ -122,7 +122,13 @@ export async function startHistoryServer({ history, currentSessionId, catalog, p
                 } finally {
                     history.db.exec("ROLLBACK");
                 }
-                return json(200, { ...snapshot, sessionId, list, record, version, configuration: history.configuration() });
+                const view = { ...snapshot, sessionId, list, record, version };
+                try { view.configuration = history.configuration(); }
+                catch (error) {
+                    if (!(error instanceof ConfigurationError)) throw error;
+                    view.configurationError = error.message;
+                }
+                return json(200, view);
             }
             if (req.method === "GET" && route === "api/records") {
                 return json(200, history.list(url.searchParams.get("sessionId"), Number(url.searchParams.get("page") || 0), url.searchParams.get("kind") || "all"));

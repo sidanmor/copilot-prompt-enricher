@@ -5,6 +5,29 @@ import { randomUUID } from "node:crypto";
 import { extractUserText } from "./user-text.mjs";
 import { CAPABILITIES, ConfigurationError, defaultConfiguration, INSTRUCTION_VERSION, validateConfiguration } from "./configuration.mjs";
 
+function readSavedConfiguration(json) {
+    let saved;
+    try { saved = JSON.parse(json); }
+    catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        throw new ConfigurationError("Saved enrichment settings are not valid JSON.");
+    }
+    let upgraded = saved;
+    if (saved?.schemaVersion === 1 && !Object.hasOwn(saved, "model")) upgraded = { ...saved, schemaVersion: 2, model: "auto" };
+    const flags = upgraded?.capabilities;
+    if (!flags || typeof flags !== "object" || Array.isArray(flags) ||
+        Object.values(flags).some((value) => typeof value !== "boolean")) {
+        throw new ConfigurationError("Every known capability must have a checked or unchecked value.");
+    }
+    const capabilities = Object.fromEntries(CAPABILITIES.map(({ id, default: value }) =>
+        [id, Object.hasOwn(flags, id) ? flags[id] : value]));
+    if (Object.keys(capabilities).some((id) => !Object.hasOwn(flags, id))) {
+        upgraded = { ...upgraded, capabilities: { ...flags, ...capabilities } };
+    }
+    // Keep flags from newer processes on disk, but expose only the ones this process understands.
+    return { config: validateConfiguration({ ...upgraded, capabilities }), stored: upgraded, migrated: upgraded !== saved };
+}
+
 export class History {
     constructor(path) {
         mkdirSync(dirname(path), { recursive: true });
@@ -33,15 +56,15 @@ export class History {
             }
             this.db.prepare("INSERT OR IGNORE INTO enrichment_configuration VALUES (1, 0, ?)").run(JSON.stringify(defaultConfiguration()));
             const saved = this.db.prepare("SELECT config_json FROM enrichment_configuration WHERE id=1").get();
-            const config = JSON.parse(saved.config_json);
-            let upgraded = config;
-            if (config?.schemaVersion === 1 && !Object.hasOwn(config, "model")) upgraded = { ...config, schemaVersion: 2, model: "auto" };
-            const flags = upgraded?.capabilities;
-            const missing = flags && typeof flags === "object" ? CAPABILITIES.filter(({ id }) => !Object.hasOwn(flags, id)) : [];
-            if (missing.length) upgraded = { ...upgraded, capabilities: { ...flags, ...Object.fromEntries(missing.map((item) => [item.id, item.default])) } };
-            if (upgraded !== config) {
+            // Leave unreadable preferences intact so a settings problem cannot prevent history from opening.
+            let settings;
+            try { settings = readSavedConfiguration(saved.config_json); }
+            catch (error) {
+                if (!(error instanceof ConfigurationError)) throw error;
+            }
+            if (settings?.migrated) {
                 this.db.prepare("UPDATE enrichment_configuration SET config_json=?, revision=revision+1 WHERE id=1")
-                    .run(JSON.stringify(validateConfiguration(upgraded)));
+                    .run(JSON.stringify(settings.stored));
             }
             this.db.exec("COMMIT");
         } catch (error) {
@@ -145,15 +168,20 @@ export class History {
 
     configuration() {
         const row = this.db.prepare("SELECT revision, config_json FROM enrichment_configuration WHERE id=1").get();
-        return { revision: row.revision, config: validateConfiguration(JSON.parse(row.config_json)) };
+        return { revision: row.revision, config: readSavedConfiguration(row.config_json).config };
     }
 
     saveConfiguration(config, expectedRevision) {
         const validated = validateConfiguration(config);
         if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new ConfigurationError("A valid settings revision is required.");
+        const conflict = () => new ConfigurationError("Settings changed in another panel. Discard your draft to load the latest settings before saving again.", 409);
+        const row = this.db.prepare("SELECT config_json FROM enrichment_configuration WHERE id=1 AND revision=?").get(expectedRevision);
+        if (!row) throw conflict();
+        const { stored } = readSavedConfiguration(row.config_json);
+        const updated = { ...validated, capabilities: { ...stored.capabilities, ...validated.capabilities } };
         const result = this.db.prepare(`UPDATE enrichment_configuration SET config_json=?, revision=revision+1
-            WHERE id=1 AND revision=? RETURNING revision`).get(JSON.stringify(validated), expectedRevision);
-        if (!result) throw new ConfigurationError("Settings changed in another panel. Discard your draft to load the latest settings before saving again.", 409);
+            WHERE id=1 AND revision=? RETURNING revision`).get(JSON.stringify(updated), expectedRevision);
+        if (!result) throw conflict();
         return { revision: result.revision, config: validated };
     }
 

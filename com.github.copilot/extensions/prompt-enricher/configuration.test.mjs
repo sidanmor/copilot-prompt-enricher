@@ -128,6 +128,53 @@ test("saved settings missing newer capabilities gain their defaults while keepin
     assert.equal(config.model, "chosen-model");
 });
 
+test("open connections can read and save settings without dropping capabilities from newer processes", async (t) => {
+    const { history, connections, path } = await fixture(t);
+    const saved = defaultConfiguration();
+    saved.capabilities.futureFlag = false;
+    delete saved.capabilities.patterns;
+    history.db.prepare("UPDATE enrichment_configuration SET revision=3, config_json=? WHERE id=1").run(JSON.stringify(saved));
+
+    const before = history.configuration();
+    assert.equal(before.revision, 3);
+    assert.equal(before.config.capabilities.patterns, true);
+    assert.ok(!Object.hasOwn(before.config.capabilities, "futureFlag"));
+    const reopened = new History(path); connections.push(reopened);
+    const migrated = reopened.configuration();
+    assert.equal(migrated.revision, 4);
+    assert.throws(() => history.saveConfiguration(before.config, before.revision), { statusCode: 409 });
+    migrated.config.capabilities.patterns = false;
+    const updated = history.saveConfiguration(migrated.config, migrated.revision);
+    assert.deepEqual(reopened.configuration(), updated);
+    const stored = JSON.parse(history.db.prepare("SELECT config_json FROM enrichment_configuration WHERE id=1").get().config_json);
+    assert.equal(stored.capabilities.futureFlag, false);
+    assert.equal(stored.capabilities.patterns, false);
+});
+
+test("invalid saved settings remain intact and do not prevent the history view from loading", async (t) => {
+    const { history, connections, path } = await fixture(t);
+    const id = history.begin({ sessionId: "a", prompt: "Recorded prompt" });
+    const config = defaultConfiguration();
+    config.capabilities.detail = "false";
+    delete config.capabilities.patterns;
+    const invalid = JSON.stringify(config);
+    history.db.prepare("UPDATE enrichment_configuration SET config_json=? WHERE id=1").run(invalid);
+    const reopened = new History(path); connections.push(reopened);
+    const server = await startHistoryServer({ history: reopened, currentSessionId: "a", catalog: async () => [] });
+    t.after(() => server.close());
+    const url = new URL(server.url);
+    const headers = { "x-enricher-token": url.searchParams.get("token") };
+    const response = await fetch(new URL("api/view", url), { headers });
+    assert.equal(response.status, 200);
+    const view = await response.json();
+    assert.equal(view.sessions[0].count, 1);
+    assert.equal(view.record.id, id);
+    assert.match(view.configurationError, /checked or unchecked/);
+    assert.equal(view.configuration, undefined);
+    assert.throws(() => reopened.saveConfiguration(defaultConfiguration(), 0), /checked or unchecked/);
+    assert.equal(reopened.db.prepare("SELECT config_json FROM enrichment_configuration WHERE id=1").get().config_json, invalid);
+});
+
 test("legacy databases migrate without inventing configuration for older records", async (t) => {
     const { history, path, connections } = await fixture(t);
     const id = history.begin({ sessionId: "a", prompt: "Older original" });
