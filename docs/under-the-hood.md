@@ -13,12 +13,15 @@ draft previews. It does not approve or resubmit main-session prompts.
 The [README architecture diagram](../README.md#how-it-works-under-the-hood) shows
 the two paths: enrichment and history display.
 
-1. Copilot discovers [`plugin.json`](../plugin.json). Its `extensions` field points
-   to `extensions/`, containing the `prompt-enricher` extension directory.
+1. Copilot discovers [`plugin.json`](../plugin.json), an
+   [Agent Plugins 1.0](https://agent-plugins.org/specification) manifest. Copilot
+   loads client-specific extensions from the fixed
+   `com.github.copilot/extensions/` directory, which contains the
+   `prompt-enricher` extension directory.
    [The marketplace manifest](../.github/plugin/marketplace.json) supplies catalog
    metadata and the plugin's repository-relative installation source.
 2. The host launches
-   [`extension.mjs`](../extensions/prompt-enricher/extension.mjs). There is no lazy
+   [`extension.mjs`](../com.github.copilot/extensions/prompt-enricher/extension.mjs). There is no lazy
    `extension.json`: the submission hook must register before a canvas or tool is
    requested. Host permissions, plugin enablement, and organization policy still
    determine whether it can launch.
@@ -74,7 +77,7 @@ sequenceDiagram
 
 ### Input extraction and early exits
 
-[`user-text.mjs`](../extensions/prompt-enricher/user-text.mjs) implements
+[`user-text.mjs`](../com.github.copilot/extensions/prompt-enricher/user-text.mjs) implements
 `extractUserText()`. The hook receives app-composed text, not a separate
 authored-text field. The parser recognizes a specific trailing message-source
 reference with a valid UUID and revision, then removes adjacent known app blocks.
@@ -82,7 +85,7 @@ It preserves authored whitespace and line endings, fenced examples, and
 unrecognized formats. It is not a general XML sanitizer or a perfect authorship
 detector: intentionally identical unwrapped examples can be ambiguous.
 
-[`hook.mjs`](../extensions/prompt-enricher/hook.mjs) applies these decisions in order:
+[`hook.mjs`](../com.github.copilot/extensions/prompt-enricher/hook.mjs) applies these decisions in order:
 
 | Input or state | Model call | History outcome | Effect on the main message |
 | --- | --- | --- | --- |
@@ -100,9 +103,9 @@ app context. Normal enrichment does not return a `modifiedPrompt`.
 
 ### The isolated model worker
 
-[`configuration.mjs`](../extensions/prompt-enricher/configuration.mjs) composes
+[`configuration.mjs`](../com.github.copilot/extensions/prompt-enricher/configuration.mjs) composes
 the fixed protections and enabled/disabled capability instructions.
-[`generate.mjs`](../extensions/prompt-enricher/generate.mjs) owns
+[`generate.mjs`](../com.github.copilot/extensions/prompt-enricher/generate.mjs) owns
 `generateContext()`. Each call creates a new `CopilotClient`
 with `mode: "empty"` and a spawned-stdio runtime. It is not a warm shared worker.
 
@@ -132,7 +135,7 @@ Worker session creation and inference are raced against a 30-second timer.
 and shutdown can add overhead, so this is not a strict end-to-end wall-clock
 guarantee.
 
-[`runtime.mjs`](../extensions/prompt-enricher/runtime.mjs) resolves the executable:
+[`runtime.mjs`](../com.github.copilot/extensions/prompt-enricher/runtime.mjs) resolves the executable:
 `COPILOT_CLI_PATH` takes precedence; otherwise it searches `PATH` (`Path` is also
 accepted) for a native CLI. On Windows it can also use the global npm installation's
 `node_modules/@github/copilot/npm-loader.js`. Explicit `.cmd`/`.bat` wrappers are
@@ -183,7 +186,7 @@ does not invoke AI; Restore defaults changes only the draft; Discard reloads sav
 values. Unsaved drafts do not survive a page reload, and the UI requests the
 browser's standard unsaved-changes warning.
 
-[`preview.mjs`](../extensions/prompt-enricher/preview.mjs) supplies the common
+[`preview.mjs`](../com.github.copilot/extensions/prompt-enricher/preview.mjs) supplies the common
 preview path. Tool previews capture saved settings; canvas previews validate an
 explicit draft without saving it. Both call the same isolated generator, preserve
 the sample text verbatim, and record a settings snapshot. Preview samples have a
@@ -212,7 +215,7 @@ The database is ordinary local SQLite, not encrypted by the plugin. SQLite WAL,
 a five-second busy timeout, and `secure_delete=ON` are enabled; these do not erase
 transcripts, runtime data, backups, or every possible filesystem copy.
 
-[`history.mjs`](../extensions/prompt-enricher/history.mjs) stores records with a
+[`history.mjs`](../com.github.copilot/extensions/prompt-enricher/history.mjs) stores records with a
 random UUID, source session ID, `submission`/`preview` kind, original text,
 enriched text, status, timestamps, duration, error, and instruction version.
 New model requests include their configuration snapshot and use `configurable-v2`
@@ -244,7 +247,7 @@ and deletes app-only submission records. It does not regenerate older enrichment
 or sanitize explicit preview samples. Older enriched text may still reflect
 metadata present when it was originally generated.
 
-[`recorder.mjs`](../extensions/prompt-enricher/recorder.mjs) reports begin/finish
+[`recorder.mjs`](../com.github.copilot/extensions/prompt-enricher/recorder.mjs) reports begin/finish
 write errors without stopping enrichment when the notification succeeds.
 Database construction itself happens before registration and is not protected by
 this recorder: a startup database failure can prevent the extension from loading.
@@ -283,7 +286,7 @@ The content security policy allows inline stylesheet elements for the host's
 mirrored theme and Rampa palette. Inline scripts and style attributes remain
 blocked, and stylesheet/network sources remain restricted to the canvas origin.
 
-[`server.mjs`](../extensions/prompt-enricher/server.mjs) binds to
+[`server.mjs`](../com.github.copilot/extensions/prompt-enricher/server.mjs) binds to
 `127.0.0.1` on an OS-selected port and generates a 32-byte random access token.
 The initial document URL carries the token. The UI stores it in `sessionStorage`,
 removes it from the visible URL, and uses `x-enricher-token` for API requests.
@@ -309,13 +312,13 @@ not user-account authentication or an encrypted storage boundary.
 These are implementation details, not a stable public integration API. Use the
 canvas controls rather than saving a server URL or distributing its token.
 
-[`catalog.mjs`](../extensions/prompt-enricher/catalog.mjs) reads session metadata
+[`catalog.mjs`](../com.github.copilot/extensions/prompt-enricher/catalog.mjs) reads session metadata
 with at most 16 concurrent readers. The server caches catalog results for
 30 seconds and deduplicates scans. A manual Refresh requests a new background
 scan; views never wait for it. Catalog errors are surfaced while recorded history
 remains available. No transcripts or worker-session history are imported.
 
-[`ui.js`](../extensions/prompt-enricher/ui.js) checks revisions about every
+[`ui.js`](../com.github.copilot/extensions/prompt-enricher/ui.js) checks revisions about every
 500 ms while visible and idle; it requests a full view only when the revision
 changes or the user navigates/refreshes. History requests have a ten-second timeout.
 Obsolete view requests are aborted and revision checks suppress stale responses.
@@ -324,7 +327,7 @@ those boundaries; the counter shows the selected prompt's position in the
 filtered total. `/api/view` accepts `direction=previous|next` and anchors selection
 to the supplied record ID, so new arrivals do not cause duplicate navigation.
 The session list displays at most 150 matches
-with search to narrow them. [`diff.mjs`](../extensions/prompt-enricher/diff.mjs)
+with search to narrow them. [`diff.mjs`](../com.github.copilot/extensions/prompt-enricher/diff.mjs)
 compares lines locally, declining inputs over 300 lines each.
 
 The database revision combines this connection's writes with SQLite's
@@ -348,15 +351,15 @@ seeding demo history, and never publish real database files or loopback tokens.
 
 | Change or investigation | Start here |
 | --- | --- |
-| Registration, session controls, canvas lifecycle | [`extension.mjs`](../extensions/prompt-enricher/extension.mjs) |
-| Which submissions run and what the assistant receives | [`hook.mjs`](../extensions/prompt-enricher/hook.mjs), [`hook.test.mjs`](../extensions/prompt-enricher/hook.test.mjs) |
-| App envelope parsing | [`user-text.mjs`](../extensions/prompt-enricher/user-text.mjs), parser cases in `hook.test.mjs` |
-| Prompt quality, model isolation, timeout | [`generate.mjs`](../extensions/prompt-enricher/generate.mjs) |
-| Capabilities, defaults, instruction composition, validation | [`configuration.mjs`](../extensions/prompt-enricher/configuration.mjs), [`configuration.test.mjs`](../extensions/prompt-enricher/configuration.test.mjs) |
-| Shared saved/draft preview behavior | [`preview.mjs`](../extensions/prompt-enricher/preview.mjs) |
-| Executable discovery and writable runtime directory | [`runtime.mjs`](../extensions/prompt-enricher/runtime.mjs), [`runtime.test.mjs`](../extensions/prompt-enricher/runtime.test.mjs) |
-| Stored data, retention, API, revision races, catalog failures | [`history.test.mjs`](../extensions/prompt-enricher/history.test.mjs) and the modules it imports |
-| Canvas layout, requests, copy, and diff | [`ui.html`](../extensions/prompt-enricher/ui.html), [`ui.css`](../extensions/prompt-enricher/ui.css), [`ui.js`](../extensions/prompt-enricher/ui.js) |
+| Registration, session controls, canvas lifecycle | [`extension.mjs`](../com.github.copilot/extensions/prompt-enricher/extension.mjs) |
+| Which submissions run and what the assistant receives | [`hook.mjs`](../com.github.copilot/extensions/prompt-enricher/hook.mjs), [`hook.test.mjs`](../com.github.copilot/extensions/prompt-enricher/hook.test.mjs) |
+| App envelope parsing | [`user-text.mjs`](../com.github.copilot/extensions/prompt-enricher/user-text.mjs), parser cases in `hook.test.mjs` |
+| Prompt quality, model isolation, timeout | [`generate.mjs`](../com.github.copilot/extensions/prompt-enricher/generate.mjs) |
+| Capabilities, defaults, instruction composition, validation | [`configuration.mjs`](../com.github.copilot/extensions/prompt-enricher/configuration.mjs), [`configuration.test.mjs`](../com.github.copilot/extensions/prompt-enricher/configuration.test.mjs) |
+| Shared saved/draft preview behavior | [`preview.mjs`](../com.github.copilot/extensions/prompt-enricher/preview.mjs) |
+| Executable discovery and writable runtime directory | [`runtime.mjs`](../com.github.copilot/extensions/prompt-enricher/runtime.mjs), [`runtime.test.mjs`](../com.github.copilot/extensions/prompt-enricher/runtime.test.mjs) |
+| Stored data, retention, API, revision races, catalog failures | [`history.test.mjs`](../com.github.copilot/extensions/prompt-enricher/history.test.mjs) and the modules it imports |
+| Canvas layout, requests, copy, and diff | [`ui.html`](../com.github.copilot/extensions/prompt-enricher/ui.html), [`ui.css`](../com.github.copilot/extensions/prompt-enricher/ui.css), [`ui.js`](../com.github.copilot/extensions/prompt-enricher/ui.js) |
 
 For a failed submission, start with `/enricher status` and its history outcome.
 If the extension never loads, inspect its log using the app's extension
