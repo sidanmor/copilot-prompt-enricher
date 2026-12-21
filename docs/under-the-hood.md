@@ -86,7 +86,9 @@ reference with a valid UUID and revision, then removes adjacent known app blocks
 It preserves authored whitespace and line endings, fenced examples, and
 unrecognized formats. A submission with no message-source reference that consists
 only of `<system_notification>` and `<system_reminder>` blocks (runtime
-coordination updates such as child-session status) has no authored text. It is
+coordination updates such as child-session status) has no authored text. When
+history opens, it applies the same extraction to older submission records, removing
+those that have no authored text, so the canvas lists only messages you wrote. It is
 not a general XML sanitizer or a perfect authorship
 detector: intentionally identical unwrapped examples can be ambiguous.
 

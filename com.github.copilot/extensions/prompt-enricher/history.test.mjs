@@ -398,12 +398,19 @@ test("existing submission originals are cleaned without rewriting historic enric
     history.db.prepare("UPDATE records SET original=? WHERE id=?").run("User text\n\n" + envelope, id);
     const appOnly = history.begin({ sessionId: "a", prompt: "Temporary" });
     history.db.prepare("UPDATE records SET original=? WHERE id=?").run(envelope, appOnly);
+    const notificationOnly = history.begin({ sessionId: "a", prompt: "Temporary" });
+    history.finish(notificationOnly, { status: "enriched", enriched: "Restated runtime rules" });
+    history.db.prepare("UPDATE records SET original=? WHERE id=?")
+        .run("<system_notification>\nChild session is waiting.\n</system_notification>\n\n<system_reminder>\nRoutine update.\n</system_reminder>", notificationOnly);
+    const userTag = history.begin({ sessionId: "a", prompt: "<system_notification>\nHow do I parse this?\n</system_notification>\nPlease explain." });
     const preview = history.begin({ sessionId: "a", prompt: envelope, kind: "preview" });
     const reopened = new History(path);
     connections.push(reopened);
     assert.equal(reopened.get(id).original, "User text");
     assert.equal(reopened.get(id).enriched, "Actual older model result");
     assert.equal(reopened.get(appOnly), null);
+    assert.equal(reopened.get(notificationOnly), null);
+    assert.match(reopened.get(userTag).original, /Please explain\.$/);
     assert.equal(reopened.get(preview).original, envelope);
     assert.equal(reopened.list("a").records.find((r) => r.id === id).preview, "User text");
 });

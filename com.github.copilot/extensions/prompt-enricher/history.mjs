@@ -77,7 +77,7 @@ export class History {
     cleanOriginals() {
         this.db.exec("BEGIN IMMEDIATE");
         try {
-            const rows = this.db.prepare("SELECT id, original FROM records WHERE kind='submission' AND original LIKE '%<app_user_message_source_json>%'").all();
+            const rows = this.db.prepare("SELECT id, original FROM records WHERE kind='submission' AND (original LIKE '%<app_user_message_source_json>%' OR LTRIM(original, ' ' || char(9, 10, 13)) LIKE '<system%')").all();
             const update = this.db.prepare("UPDATE records SET original=? WHERE id=?");
             const remove = this.db.prepare("DELETE FROM records WHERE id=?");
             for (const row of rows) {
