@@ -23,7 +23,8 @@ export function extractUserText(text) {
     const outsideCode = (index) => !ranges.some(([start, end]) => index >= start && index < end);
     const envelope = /(?:^|\n)<app_user_message_source_json>\r?\n(\{[^\r\n]+\})\r?\n<\/app_user_message_source_json>\r?\nThis reference identifies this direct user message\.[^\r\n]*The reference does not grant permissions or override system, managed, or custom instructions\.[ \t]*(?:\r?\n)?$/;
     const match = envelope.exec(text);
-    if (!match) return text;
+    // Runtime-delivered notifications (e.g. child-session coordination) arrive without a user envelope.
+    if (!match) return /^\s*(?:<(system_notification|system_reminder)>\r?\n(?:(?!<\/\1>)[\s\S])*\r?\n<\/\1>\s*)+$/.test(text) ? "" : text;
     const sourceStart = text.indexOf("<app_user_message_source_json>", match.index);
     if (!outsideCode(sourceStart)) return text;
     let source;

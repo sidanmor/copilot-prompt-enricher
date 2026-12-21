@@ -140,7 +140,7 @@ and hooks. The plugin reuses existing local history without uploading it.
 | `/enricher ui` | Open the local history canvas. |
 | Ask Copilot to preview quoted sample text | Use `prompt_enricher` without submitting the sample as a task. |
 
-Blank messages and slash commands make no model call. Enrichment resets to **on**
+Blank messages, slash commands, and runtime-only notifications make no model call. Enrichment resets to **on**
 when the extension reloads; disable the plugin to turn it off across sessions.
 
 History opens by default. Use **Settings** in the top bar to customize enrichment,

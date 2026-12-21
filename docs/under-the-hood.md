@@ -84,7 +84,10 @@ sequenceDiagram
 authored-text field. The parser recognizes a specific trailing message-source
 reference with a valid UUID and revision, then removes adjacent known app blocks.
 It preserves authored whitespace and line endings, fenced examples, and
-unrecognized formats. It is not a general XML sanitizer or a perfect authorship
+unrecognized formats. A submission with no message-source reference that consists
+only of `<system_notification>` and `<system_reminder>` blocks (runtime
+coordination updates such as child-session status) has no authored text. It is
+not a general XML sanitizer or a perfect authorship
 detector: intentionally identical unwrapped examples can be ambiguous.
 
 [`hook.mjs`](../com.github.copilot/extensions/prompt-enricher/hook.mjs) applies these decisions in order:

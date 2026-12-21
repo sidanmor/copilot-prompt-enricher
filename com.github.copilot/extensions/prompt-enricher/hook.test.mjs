@@ -84,6 +84,15 @@ test("app-only notifications do not incur AI calls or create prompt records", as
         record: { begin: () => assert.fail("No authored text to record") },
     });
     assert.equal(await hook({ prompt: notification + "\n\n" + sourceEnvelope }), undefined);
+    const coordination = "<system_notification>\nChild session is waiting for repository trust.\n</system_notification>\n\n<system_reminder>\nRoutine coordination reply.\n</system_reminder>\n\n" + notification;
+    assert.equal(await hook({ prompt: coordination }), undefined);
+    assert.equal(await hook({ prompt: coordination.replaceAll("\n", "\r\n") }), undefined);
+});
+
+test("envelope-less text outside runtime blocks remains user content", () => {
+    for (const text of [`${notification}\n\nWhat does this mean?`, `${notification}\n\nWhy?\n\n${notification}`, `Explain:\n${notification}`, "<system_notification>inline</system_notification>"]) {
+        assert.equal(extractUserText(text), text);
+    }
 });
 
 test("quoted app metadata, fenced examples, and unfenced inline text remain user content", () => {
