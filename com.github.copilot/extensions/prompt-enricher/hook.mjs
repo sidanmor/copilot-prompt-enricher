@@ -1,6 +1,24 @@
 import { extractUserText } from "./user-text.mjs";
 
-export function createPromptHook({ isEnabled, generate, notify, record, readConfiguration }) {
+async function readPreviousAssistantReply(readRecentEvents, notify) {
+    let page;
+    try {
+        page = await readRecentEvents({
+            direction: "backward", max: 16, types: ["assistant.message"], agentScope: "primary",
+        });
+    } catch {
+        await notify("Could not read the previous assistant reply; enriching without it.");
+        return;
+    }
+    // The SDK returns each page oldest-first, even for a backward read.
+    const reply = page.events.findLast(({ type, agentId, checkpoint, data }) =>
+        type === "assistant.message" && !agentId && !checkpoint &&
+        !data.toolRequests?.length && data.phase !== "commentary" && data.phase !== "thinking" &&
+        data.content?.trim());
+    return reply?.data.content.trim().slice(0, 2000);
+}
+
+export function createPromptHook({ isEnabled, generate, notify, record, readConfiguration, readRecentEvents }) {
     return async ({ prompt: submittedPrompt, sessionId }) => {
         const prompt = extractUserText(submittedPrompt);
         if (!prompt.trim() || prompt.trimStart().startsWith("/")) return;
@@ -15,7 +33,9 @@ export function createPromptHook({ isEnabled, generate, notify, record, readConf
         try {
             const configuration = readConfiguration?.();
             id = await record?.begin({ sessionId, prompt, configuration });
-            const context = await generate(prompt, configuration?.config);
+            const context = await generate(prompt, configuration?.config, {
+                getPreviousAssistantReply: readRecentEvents && (() => readPreviousAssistantReply(readRecentEvents, notify)),
+            });
             await record?.finish(id, { status: "enriched", enriched: context });
             await notify("Prompt enriched with advisory context; original message preserved.");
             return {

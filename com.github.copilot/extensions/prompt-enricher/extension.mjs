@@ -55,6 +55,7 @@ const session = await joinSession({
             onUserPromptSubmitted: createPromptHook({
                 isEnabled: () => enabled,
                 generate: generateContext,
+                readRecentEvents: (options) => session.rpc.eventLog.read(options),
                 record: recorder,
                 readConfiguration: () => history.configuration(),
                 notify: async (message) => {

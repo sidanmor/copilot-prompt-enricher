@@ -286,9 +286,12 @@ without answering the request, interviewing you, or inventing requirements.
 Optional ideas stay optional; plans stay plans. Quoted prompts are text to edit,
 not tasks to execute.
 
-It receives your prompt and editing preferences, not your conversation history,
-files, or attachments. For a follow-up like “let’s implement,” the plugin skips
-the model call and points the main assistant to the existing conversation to find
+It receives your prompt and editing preferences. On recognized follow-ups such
+as “use option two,” it can also receive up to 2,000 characters from the
+most recent assistant reply in that session to resolve references. It does not
+receive the full conversation, files, or attachments. Previews and standalone
+prompts do not include prior replies. For a follow-up like “let’s implement,” the
+plugin skips the model call and points the main assistant to the existing conversation to find
 what to implement, without inventing a task. Enrichment cannot override your request
 or safety rules.
 
@@ -305,7 +308,7 @@ A submission hook generates enrichment; a separate local canvas displays it.
 ```mermaid
 flowchart LR
     Prompt["Your submitted prompt"] --> Hook["Submission hook"]
-    Hook -->|Authored text only| Worker["Isolated Copilot CLI worker"]
+    Hook -->|Authored text and optional prior reply excerpt| Worker["Isolated Copilot CLI worker"]
     Worker <-->|Model request and response| Service["Copilot model service"]
     Worker -->|Improved prompt| Hook
     Hook -->|Original message plus advisory context| Main["Main Copilot session"]
@@ -321,7 +324,10 @@ output limits, storage, and debugging. Editor instructions live in
 
 ## Privacy and storage
 
-- Prompt text and additional instructions go to Copilot's model service.
+- Prompt text, additional instructions, and any prior reply excerpt used for a
+  follow-up go to Copilot's model service. The excerpt is not saved separately
+  in the local prompt-pair database. Use `!raw ` or disable enrichment if you do
+  not want to send this context to the enrichment worker.
   **This is not offline inference.** The canvas adds no external uploads,
   analytics, or third-party assets.
 - Prompt pairs, saved preferences, and per-request snapshots are stored locally at

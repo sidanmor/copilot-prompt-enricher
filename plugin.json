@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "prompt-enricher",
-  "version": "1.3.5",
+  "version": "1.3.6",
   "description": "Automatic, intent-preserving AI prompt improvement with a local session history and comparison canvas for the GitHub Copilot app.",
   "author": {
     "name": "sidanmor",

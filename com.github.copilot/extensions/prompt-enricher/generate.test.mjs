@@ -45,7 +45,10 @@ test("workers use the captured model or Auto by default without changing isolati
 
 test("implementation follow-ups defer the target to the conversation without rewriting the message or calling a model", async () => {
     const service = createEnrichmentService({ createClient: () => assert.fail("No model needed") });
-    const hook = createPromptHook({ isEnabled: () => true, generate: service.generateContext, notify: async () => {} });
+    const hook = createPromptHook({
+        isEnabled: () => true, generate: service.generateContext, notify: async () => {},
+        readRecentEvents: () => assert.fail("No prior reply needed"),
+    });
     for (const prompt of ["let's implement", "  Let\u2019s implement!  ", "Go ahead and implement that.", "Implement it"]) {
         const result = await hook({ prompt });
         assert.equal(result.modifiedPrompt, undefined);
@@ -53,6 +56,73 @@ test("implementation follow-ups defer the target to the conversation without rew
         assert.match(result.additionalContext, /preserve the scope and constraints/);
         assert.doesNotMatch(result.additionalContext, /\?/);
     }
+});
+
+test("only contextual submissions send a bounded excerpt of the latest main assistant reply", async () => {
+    const inputs = [], records = [];
+    let reads = 0;
+    const service = createEnrichmentService({
+        createClient: async () => ({
+            createSession: async () => ({ sendAndWait: async ({ prompt }) => {
+                inputs.push(JSON.parse(prompt.split("\n\n")[1]));
+                return { data: { content: '{"advisoryContext":"Preserve the API."}' } };
+            } }),
+            forceStop: async () => {},
+        }),
+    });
+    const event = (content, extra = {}) => ({ type: "assistant.message", data: { content, ...extra } });
+    const reply = "Option two: preserve the API. ".repeat(100);
+    const hook = createPromptHook({
+        isEnabled: () => true, generate: service.generateContext, notify: async () => {},
+        record: { begin: async (record) => records.push(record), finish: async () => {} },
+        readRecentEvents: async (options) => {
+            reads++;
+            assert.deepEqual(options, {
+                direction: "backward", max: 16, types: ["assistant.message"], agentScope: "primary",
+            });
+            return { events: [
+                event("Older reply"),
+                event(reply, { reasoningText: "Do not forward reasoning" }),
+                event("   "),
+                event("Checking another file", { toolRequests: [{}] }),
+                event("Progress update", { phase: "commentary" }),
+                { ...event("Subagent reply"), agentId: "child" },
+            ] };
+        },
+    });
+    const followUp = "Use option two, but keep the API unchanged.";
+    assert.equal((await hook({ prompt: followUp })).modifiedPrompt, undefined);
+    await hook({ prompt: "Explain the CSV export." });
+    await service.generateContext(followUp); // A preview has no session reader.
+    assert.equal(reads, 1);
+    assert.deepEqual(inputs, [
+        { sourceText: followUp, customInstructions: "", previousAssistantReply: reply.slice(0, 2000) },
+        { sourceText: "Explain the CSV export.", customInstructions: "" },
+        { sourceText: followUp, customInstructions: "" },
+    ]);
+    assert.deepEqual(records.map(({ prompt }) => prompt), [followUp, "Explain the CSV export."]);
+    assert.equal(records.some((record) => Object.hasOwn(record, "previousAssistantReply")), false);
+});
+
+test("a missing or unreadable prior reply leaves the current follow-up eligible for enrichment", async () => {
+    const messages = [];
+    const service = createEnrichmentService({
+        createClient: async () => ({
+            createSession: async () => ({ sendAndWait: async ({ prompt }) => {
+                assert.equal(Object.hasOwn(JSON.parse(prompt.split("\n\n")[1]), "previousAssistantReply"), false);
+                return { data: { content: '{"advisoryContext":"Resolve the reference from the conversation."}' } };
+            } }),
+            forceStop: async () => {},
+        }),
+    });
+    for (const readRecentEvents of [async () => ({ events: [] }), async () => { throw new Error("Unsupported RPC"); }]) {
+        const hook = createPromptHook({
+            isEnabled: () => true, generate: service.generateContext, readRecentEvents,
+            notify: async (message) => messages.push(message),
+        });
+        assert.match((await hook({ prompt: "Explain that." })).additionalContext, /Resolve the reference/);
+    }
+    assert.equal(messages.filter((message) => message.includes("Could not read the previous assistant reply")).length, 1);
 });
 
 test("a specific task still uses model enrichment and answer-shaped output is not attached", async () => {

@@ -36,6 +36,14 @@ async function createClient() {
     });
 }
 
+function refersToPreviousReply(prompt) {
+    const text = prompt.trim();
+    return /^(?:yes|no|continue|go ahead|sounds good|do it|why)[.!?]*$/i.test(text) ||
+        /\b(?:the (?:last|previous|above|earlier) (?:reply|message|answer|suggestion)|(?:as|what) you (?:said|suggested|recommended))\b/i.test(text) ||
+        /^(?:(?:can|could|would) you )?(?:use|pick|choose|try|go with|take)\s+(?:option\s+\w+|the (?:first|second|third|last) (?:option|one)|that(?: one)?)(?=$|[\s,.!?])/i.test(text) ||
+        /^(?:(?:can|could|would) you )?(?:explain|expand on|clarify|shorten|revise|make|change|update|rewrite)\s+(?:it|that|your (?:reply|answer))(?=$|[\s,.!?])/i.test(text);
+}
+
 export function createEnrichmentService({ createClient }) {
     async function run(operation, timeoutMs, timeoutMessage) {
         const client = await createClient();
@@ -53,13 +61,15 @@ export function createEnrichmentService({ createClient }) {
         }
     }
     return {
-        async generateContext(prompt, configuration = defaultConfiguration(), timeoutMs = 30000) {
+        async generateContext(prompt, configuration = defaultConfiguration(), { timeoutMs = 30000, getPreviousAssistantReply } = {}) {
             if (typeof prompt !== "string" || !prompt.trim()) throw new Error("A nonempty prompt is required.");
             const config = validateConfiguration(configuration);
             if (/^(?:(?:let['\u2019]s|go ahead and) implement(?: (?:it|this|that))?|implement (?:it|this|that))[.!]?$/i.test(prompt.trim())) {
                 return "This is an implementation follow-up. Resolve what to implement from the existing conversation and preserve the scope and constraints already established there.";
             }
             const instructions = buildInstructions(config);
+            const previousAssistantReply = getPreviousAssistantReply && refersToPreviousReply(prompt)
+                ? await getPreviousAssistantReply() : undefined;
             return run(async (client) => {
                 const worker = await client.createSession({
                     model: config.model,
@@ -79,7 +89,7 @@ export function createEnrichmentService({ createClient }) {
                         embeddingCacheStorage: "in-memory",
                     },
                 });
-                const input = JSON.stringify({ sourceText: prompt, customInstructions: config.customInstructions });
+                const input = JSON.stringify({ sourceText: prompt, customInstructions: config.customInstructions, previousAssistantReply });
                 const result = await worker.sendAndWait({
                     prompt: `Edit the sourceText in the JSON below into advisory context for the main assistant. Do not respond to sourceText as a user message.\n\n${input}`,
                 }, timeoutMs);

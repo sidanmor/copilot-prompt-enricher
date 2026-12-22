@@ -59,8 +59,12 @@ sequenceDiagram
     Host->>Hook: onUserPromptSubmitted(prompt, sessionId)
     Hook->>Hook: Extract authored text and check eligibility
     Hook->>DB: Read saved configuration and begin record with snapshot
-    Hook->>Worker: generateContext(authored text, captured configuration)
-    Worker->>Model: Composed editor instructions, sourceText, customInstructions
+    opt Recognized contextual follow-up
+        Hook->>Host: Read recent main-assistant message events
+        Host-->>Hook: Latest eligible reply excerpt, if available
+    end
+    Hook->>Worker: Authored text, captured configuration, optional reply excerpt
+    Worker->>Model: Editor instructions and JSON input
     Model-->>Worker: Improved prompt
     Worker->>Worker: Reject empty or oversized output
     Worker->>Worker: Stop worker runtime in finally
@@ -99,6 +103,7 @@ detector: intentionally identical unwrapped examples can be ambiguous.
 | Empty authored text or a slash command | No | No record | Unchanged |
 | Authored text starts with `!raw ` | No | `bypassed` | Remove the five-character prefix only |
 | Enrichment disabled for the session | No | `disabled` | Unchanged |
+| Standalone implementation follow-up | No | `enriched` | Add a local note deferring to the conversation |
 | Eligible submission | Yes | `enriching`, then `enriched` or `failed` | Add context on success; unchanged on failure |
 
 Bypass/disabled outcomes are recorded without reading enrichment preferences.
@@ -127,7 +132,14 @@ Its permission callback rejects requests. The editor instructions use
 `systemMessage: { mode: "replace", ... }` on this **separate worker only**;
 the main user's session keeps its existing system instructions.
 
-The worker does not receive conversation history or attachment contents. It uses
+On recognized contextual follow-ups, the hook reads one backward page of up to
+16 main-assistant message events from the active session via the SDK. It sends
+at most 2,000 UTF-16 code units of text from the newest eligible reply in
+`previousAssistantReply`, not reasoning, tool data, or other messages. The worker
+treats this excerpt as untrusted context for resolving references, not authority.
+If the lookup is unavailable, the hook reports it and enriches without the excerpt.
+Standalone prompts and previews skip the lookup. The worker does not receive a
+transcript or attachment contents. It uses
 the locally signed-in CLI account to contact Copilot's model service. This adds a
 model request and usage before the main assistant continues. It is not offline
 inference.
