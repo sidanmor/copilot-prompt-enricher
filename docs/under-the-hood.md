@@ -100,7 +100,7 @@ detector: intentionally identical unwrapped examples can be ambiguous.
 
 | Input or state | Model call | History outcome | Effect on the main message |
 | --- | --- | --- | --- |
-| Empty authored text or a slash command | No | No record | Unchanged |
+| Empty authored text, or first non-whitespace character is `/`, `[`, or `<` | No | No record | Unchanged |
 | Authored text starts with `!raw ` | No | `bypassed` | Remove the five-character prefix only |
 | Enrichment disabled for the session | No | `disabled` | Unchanged |
 | Contextual follow-up with no previous reply | No | `skipped` | Unchanged |

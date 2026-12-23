@@ -47,6 +47,22 @@ test("disabled mode, empty prompts, and slash commands do not call AI", async ()
     }
 });
 
+test("leading brackets bypass the hook, but brackets inside a request do not", async () => {
+    const prompts = [];
+    const hook = createPromptHook({
+        isEnabled: () => true,
+        record: { begin: async ({ prompt }) => prompts.push(prompt), finish: async () => {} },
+        generate: async () => "Explain the marker.",
+        notify: async () => {},
+    });
+    for (const prompt of ["[Session Factory run] Continue", " \n<automation>Continue</automation>"]) {
+        assert.equal(await hook({ prompt: prompt + appSuffix }), undefined);
+    }
+    const ordinary = "Explain [Session Factory run] and <automation>.";
+    assert.match((await hook({ prompt: ordinary })).additionalContext, /Explain the marker/);
+    assert.deepEqual(prompts, [ordinary]);
+});
+
 test("AI failures preserve the prompt and report the failure", async () => {
     const messages = [];
     const hook = createPromptHook({

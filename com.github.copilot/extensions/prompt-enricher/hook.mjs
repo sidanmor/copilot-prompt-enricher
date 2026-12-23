@@ -21,7 +21,8 @@ async function readPreviousAssistantReply(readRecentEvents, notify) {
 export function createPromptHook({ isEnabled, generate, notify, record, readConfiguration, readRecentEvents }) {
     return async ({ prompt: submittedPrompt, sessionId }) => {
         const prompt = extractUserText(submittedPrompt);
-        if (!prompt.trim() || prompt.trimStart().startsWith("/")) return;
+        const start = prompt.trimStart();
+        if (!start || start.startsWith("/") || start.startsWith("[") || start.startsWith("<")) return;
         const bypassed = prompt.startsWith("!raw ");
         if (bypassed || !isEnabled()) {
             const id = await record?.begin({ sessionId, prompt });
