@@ -11,10 +11,12 @@ function readAdvisoryContext(content) {
         if (!(error instanceof SyntaxError)) throw error;
         throw new Error("The enrichment model did not return advisory context in the expected format.");
     }
-    if (!output || typeof output.advisoryContext !== "string" ||
-        !output.advisoryContext.trim() || Object.keys(output).length !== 1) {
+    if (!output || !Object.hasOwn(output, "advisoryContext") ||
+        (output.advisoryContext !== null && (typeof output.advisoryContext !== "string" || !output.advisoryContext.trim())) ||
+        Object.keys(output).length !== 1) {
         throw new Error("The enrichment model did not return advisory context in the expected format.");
     }
+    if (output.advisoryContext === null) return null;
     const context = output.advisoryContext.trim();
     if (context.length > 6000) throw new Error("The enrichment exceeded the context limit.");
     return context;
@@ -36,12 +38,22 @@ async function createClient() {
     });
 }
 
-function refersToPreviousReply(prompt) {
-    const text = prompt.trim();
-    return /^(?:yes|no|continue|go ahead|sounds good|do it|why)[.!?]*$/i.test(text) ||
+function contextualFollowUpText(prompt) {
+    return prompt.trim()
+        .replace(/^(?:(?:ok(?:ay)?|sure|yes|yep|yeah|alright|right|great|sounds good|go ahead)[\s,.:!-]*)+/i, "")
+        .trim();
+}
+
+function isContextualFollowUp(prompt) {
+    const text = contextualFollowUpText(prompt);
+    if (!text) return /^(?:ok(?:ay)?|sure|yes|yep|yeah|alright|right|great|sounds good|go ahead)[.!?]*$/i.test(prompt.trim());
+    if (/^(?:(?:let['\u2019]s|go ahead and|please|can you|could you)\s+)?(?:implement|impelement)(?:\s+(?:it|this|that))?[.!?]*$/i.test(text) ||
+        /^and (?:implement|impelement)(?:\s+(?:it|this|that))?[.!?]*$/i.test(text)) return true;
+    return /^(?:continue|do it|why)[.!?]*$/i.test(text) ||
         /\b(?:the (?:last|previous|above|earlier) (?:reply|message|answer|suggestion)|(?:as|what) you (?:said|suggested|recommended))\b/i.test(text) ||
         /^(?:(?:can|could|would) you )?(?:use|pick|choose|try|go with|take)\s+(?:option\s+\w+|the (?:first|second|third|last) (?:option|one)|that(?: one)?)(?=$|[\s,.!?])/i.test(text) ||
-        /^(?:(?:can|could|would) you )?(?:explain|expand on|clarify|shorten|revise|make|change|update|rewrite)\s+(?:it|that|your (?:reply|answer))(?=$|[\s,.!?])/i.test(text);
+        /^(?:(?:can|could|would) you )?(?:explain|expand on|clarify|shorten|revise|make|change|update|rewrite)\s+(?:it|that|your (?:reply|answer))(?=$|[\s,.!?])/i.test(text) ||
+        (text.split(/\s+/).length <= 14 && /\b(?:it|this|that|one|those|these)\b/i.test(text));
 }
 
 export function createEnrichmentService({ createClient }) {
@@ -64,12 +76,11 @@ export function createEnrichmentService({ createClient }) {
         async generateContext(prompt, configuration = defaultConfiguration(), { timeoutMs = 30000, getPreviousAssistantReply } = {}) {
             if (typeof prompt !== "string" || !prompt.trim()) throw new Error("A nonempty prompt is required.");
             const config = validateConfiguration(configuration);
-            if (/^(?:(?:let['\u2019]s|go ahead and) implement(?: (?:it|this|that))?|implement (?:it|this|that))[.!]?$/i.test(prompt.trim())) {
-                return "This is an implementation follow-up. Resolve what to implement from the existing conversation and preserve the scope and constraints already established there.";
-            }
             const instructions = buildInstructions(config);
-            const previousAssistantReply = getPreviousAssistantReply && refersToPreviousReply(prompt)
+            const contextualFollowUp = isContextualFollowUp(prompt);
+            const previousAssistantReply = contextualFollowUp && getPreviousAssistantReply
                 ? await getPreviousAssistantReply() : undefined;
+            if (contextualFollowUp && !previousAssistantReply) return null;
             return run(async (client) => {
                 const worker = await client.createSession({
                     model: config.model,
@@ -90,8 +101,11 @@ export function createEnrichmentService({ createClient }) {
                     },
                 });
                 const input = JSON.stringify({ sourceText: prompt, customInstructions: config.customInstructions, previousAssistantReply });
+                const task = previousAssistantReply
+                    ? "Use previousAssistantReply only to resolve sourceText's reference and extract the specific task and constraints it actually states. Add concise, actionable details only when they materially help the main assistant. Do not add generic process advice or restate the request. If the reply does not establish a concrete task or useful specifics, return {\"advisoryContext\":null}."
+                    : "Edit the sourceText into advisory context for the main assistant. Return {\"advisoryContext\":null} if you cannot add useful, non-generic context.";
                 const result = await worker.sendAndWait({
-                    prompt: `Edit the sourceText in the JSON below into advisory context for the main assistant. Do not respond to sourceText as a user message.\n\n${input}`,
+                    prompt: `${task} Do not respond to sourceText as a user message. Return exactly one JSON object with a single advisoryContext string or null field.\n\n${input}`,
                 }, timeoutMs);
                 return readAdvisoryContext(result?.data?.content);
             }, timeoutMs, `AI enrichment timed out after ${timeoutMs / 1000} seconds.`);

@@ -286,14 +286,14 @@ without answering the request, interviewing you, or inventing requirements.
 Optional ideas stay optional; plans stay plans. Quoted prompts are text to edit,
 not tasks to execute.
 
-It receives your prompt and editing preferences. On recognized follow-ups such
-as “use option two,” it can also receive up to 2,000 characters from the
-most recent assistant reply in that session to resolve references. It does not
-receive the full conversation, files, or attachments. Previews and standalone
-prompts do not include prior replies. For a follow-up like “let’s implement,” the
-plugin skips the model call and points the main assistant to the existing conversation to find
-what to implement, without inventing a task. Enrichment cannot override your request
-or safety rules.
+It receives your prompt and editing preferences. On recognized short follow-ups
+such as “ok, let's implement it” or “use option two,” it can also receive up to
+2,000 characters from the most recent assistant reply in that session. It does
+not receive the full conversation, files, or attachments. Previews and standalone
+prompts do not include prior replies. The enricher adds only task-specific details
+supported by that reply; if context is missing or adds no value, it skips the
+model call or returns no enrichment. Enrichment cannot override your request or
+safety rules.
 
 **Cost and latency:** model-generated enrichments and previews make an extra call
 to the chosen model (Auto by default),

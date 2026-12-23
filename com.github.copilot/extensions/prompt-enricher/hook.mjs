@@ -36,6 +36,11 @@ export function createPromptHook({ isEnabled, generate, notify, record, readConf
             const context = await generate(prompt, configuration?.config, {
                 getPreviousAssistantReply: readRecentEvents && (() => readPreviousAssistantReply(readRecentEvents, notify)),
             });
+            if (context === null) {
+                await record?.finish(id, { status: "skipped" });
+                await notify("No task-specific context to add; the original message was preserved.");
+                return;
+            }
             await record?.finish(id, { status: "enriched", enriched: context });
             await notify("Prompt enriched with advisory context; original message preserved.");
             return {

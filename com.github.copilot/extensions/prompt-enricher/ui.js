@@ -93,6 +93,7 @@ function renderDetail() {
         enriching: "Enrichment in progress...",
         bypassed: "Bypassed with !raw. No enriched context was generated.",
         disabled: "Enrichment was disabled. The original prompt was used.",
+        skipped: "No useful task-specific context was available. The original prompt was used.",
         failed: `Enrichment failed. The original prompt was used.\n${record.error || ""}`,
     };
     $("enriched").textContent = record.enriched ?? absent[record.status] ?? "No enrichment available.";

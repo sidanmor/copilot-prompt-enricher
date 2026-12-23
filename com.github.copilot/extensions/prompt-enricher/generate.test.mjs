@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createEnrichmentService } from "./generate.mjs";
 import { defaultConfiguration } from "./configuration.mjs";
 import { createPromptHook } from "./hook.mjs";
+import { createPreview } from "./preview.mjs";
 
 test("workers use the captured model or Auto by default without changing isolation", async () => {
     const sessions = [], prompts = [];
@@ -16,7 +17,7 @@ test("workers use the captured model or Auto by default without changing isolati
                     sessions.push(options);
                     return { sendAndWait: async (input) => {
                         const [task, source] = input.prompt.split("\n\n");
-                        assert.match(task, /Edit the sourceText .* into advisory context for the main assistant/);
+                        assert.match(task, /Edit the sourceText into advisory context for the main assistant/);
                         prompts.push(JSON.parse(source));
                         return { data: { content: '{"advisoryContext":" Improved prompt "}' } };
                     } };
@@ -43,19 +44,46 @@ test("workers use the captured model or Auto by default without changing isolati
     assert.equal(stops, 2);
 });
 
-test("implementation follow-ups defer the target to the conversation without rewriting the message or calling a model", async () => {
-    const service = createEnrichmentService({ createClient: () => assert.fail("No model needed") });
+test("short implementation follow-ups, acknowledgements and a common typo use the preceding reply", async () => {
+    const prompts = [];
+    const service = createEnrichmentService({
+        createClient: async () => ({
+            createSession: async () => ({ sendAndWait: async ({ prompt }) => {
+                const [task, input] = prompt.split("\n\n");
+                assert.match(task, /specific task and constraints/);
+                assert.match(task, /return \{"advisoryContext":null\}/);
+                prompts.push(JSON.parse(input));
+                return { data: { content: '{"advisoryContext":"Implement CSV export while preserving the existing API."}' } };
+            } }),
+            forceStop: async () => {},
+        }),
+    });
     const hook = createPromptHook({
         isEnabled: () => true, generate: service.generateContext, notify: async () => {},
-        readRecentEvents: () => assert.fail("No prior reply needed"),
+        readRecentEvents: async () => ({ events: [{
+            type: "assistant.message", data: { content: "Implement CSV export and preserve the existing API." },
+        }] }),
     });
-    for (const prompt of ["let's implement", "  Let\u2019s implement!  ", "Go ahead and implement that.", "Implement it"]) {
+    for (const prompt of [
+        "let's implement", "  Let\u2019s implement!  ", "Go ahead and implement that.", "Implement it",
+        "ok let's impelement it", "Sure, implement it.",
+    ]) {
         const result = await hook({ prompt });
         assert.equal(result.modifiedPrompt, undefined);
-        assert.match(result.additionalContext, /Resolve what to implement from the existing conversation/);
-        assert.match(result.additionalContext, /preserve the scope and constraints/);
-        assert.doesNotMatch(result.additionalContext, /\?/);
+        assert.match(result.additionalContext, /Implement CSV export while preserving the existing API/);
     }
+    assert.equal(prompts.length, 6);
+    for (const input of prompts) assert.match(input.previousAssistantReply, /preserve the existing API/i);
+});
+
+test("contextual follow-ups without a prior reply skip inference", async () => {
+    const service = createEnrichmentService({ createClient: () => assert.fail("No prior context; do not call the model") });
+    for (const prompt of ["ok", "yep", "ok let's impelement it", "Use that"]) {
+        assert.equal(await service.generateContext(prompt, undefined, {
+            getPreviousAssistantReply: async () => undefined,
+        }), null);
+    }
+    assert.equal(await service.generateContext("ok let's implement it"), null);
 });
 
 test("only contextual submissions send a bounded excerpt of the latest main assistant reply", async () => {
@@ -93,36 +121,68 @@ test("only contextual submissions send a bounded excerpt of the latest main assi
     const followUp = "Use option two, but keep the API unchanged.";
     assert.equal((await hook({ prompt: followUp })).modifiedPrompt, undefined);
     await hook({ prompt: "Explain the CSV export." });
-    await service.generateContext(followUp); // A preview has no session reader.
+    assert.equal(await service.generateContext(followUp), null); // A preview has no session reader.
     assert.equal(reads, 1);
     assert.deepEqual(inputs, [
         { sourceText: followUp, customInstructions: "", previousAssistantReply: reply.slice(0, 2000) },
         { sourceText: "Explain the CSV export.", customInstructions: "" },
-        { sourceText: followUp, customInstructions: "" },
     ]);
     assert.deepEqual(records.map(({ prompt }) => prompt), [followUp, "Explain the CSV export."]);
     assert.equal(records.some((record) => Object.hasOwn(record, "previousAssistantReply")), false);
 });
 
-test("a missing or unreadable prior reply leaves the current follow-up eligible for enrichment", async () => {
-    const messages = [];
+test("a missing or unreadable prior reply skips contextual enrichment without losing the prompt", async () => {
+    const messages = [], outcomes = [];
+    const service = createEnrichmentService({ createClient: () => assert.fail("No prior context; do not call the model") });
+    for (const readRecentEvents of [async () => ({ events: [] }), async () => { throw new Error("Unsupported RPC"); }]) {
+        const hook = createPromptHook({
+            isEnabled: () => true,
+            generate: service.generateContext,
+            readRecentEvents,
+            record: { begin: async () => "record", finish: async (_id, outcome) => outcomes.push(outcome) },
+            notify: async (message) => messages.push(message),
+        });
+        assert.equal(await hook({ prompt: "Explain that." }), undefined);
+    }
+    assert.deepEqual(outcomes, [{ status: "skipped" }, { status: "skipped" }]);
+    assert.equal(messages.filter((message) => message.includes("Could not read the previous assistant reply")).length, 1);
+    assert.equal(messages.filter((message) => message.includes("No task-specific context to add")).length, 2);
+});
+
+test("a model can explicitly skip generic context when the prior reply has no useful specifics", async () => {
+    const outcomes = [], messages = [];
     const service = createEnrichmentService({
         createClient: async () => ({
-            createSession: async () => ({ sendAndWait: async ({ prompt }) => {
-                assert.equal(Object.hasOwn(JSON.parse(prompt.split("\n\n")[1]), "previousAssistantReply"), false);
-                return { data: { content: '{"advisoryContext":"Resolve the reference from the conversation."}' } };
-            } }),
+            createSession: async () => ({ sendAndWait: async () => ({ data: { content: '{"advisoryContext":null}' } }) }),
             forceStop: async () => {},
         }),
     });
-    for (const readRecentEvents of [async () => ({ events: [] }), async () => { throw new Error("Unsupported RPC"); }]) {
-        const hook = createPromptHook({
-            isEnabled: () => true, generate: service.generateContext, readRecentEvents,
-            notify: async (message) => messages.push(message),
-        });
-        assert.match((await hook({ prompt: "Explain that." })).additionalContext, /Resolve the reference/);
-    }
-    assert.equal(messages.filter((message) => message.includes("Could not read the previous assistant reply")).length, 1);
+    const hook = createPromptHook({
+        isEnabled: () => true, generate: service.generateContext,
+        readRecentEvents: async () => ({ events: [{
+            type: "assistant.message", data: { content: "I can help with that. Should I proceed?" },
+        }] }),
+        record: { begin: async () => "record", finish: async (_id, outcome) => outcomes.push(outcome) },
+        notify: async (message) => messages.push(message),
+    });
+    assert.equal(await hook({ prompt: "ok let's implement it" }), undefined);
+    assert.deepEqual(outcomes, [{ status: "skipped" }]);
+    assert.match(messages[0], /No task-specific context to add/);
+});
+
+test("preview records a no-context result as skipped", async () => {
+    const outcomes = [];
+    const preview = createPreview({
+        history: { configuration: () => ({ revision: 1, config: defaultConfiguration() }) },
+        generate: async () => null,
+        record: {
+            begin: async () => "preview",
+            finish: async (_id, outcome) => outcomes.push(outcome),
+        },
+    });
+    const result = await preview({ sessionId: "session", prompt: "ok let's implement it" });
+    assert.equal(result.enriched, null);
+    assert.deepEqual(outcomes, [{ status: "skipped", enriched: null }]);
 });
 
 test("a specific task still uses model enrichment and answer-shaped output is not attached", async () => {

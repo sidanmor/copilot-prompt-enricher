@@ -7,7 +7,7 @@ export function createPreview({ history, generate, record }) {
         const id = await record.begin({ sessionId, prompt, kind: "preview", configuration: snapshot });
         try {
             const enriched = await generate(prompt, snapshot.config);
-            await record.finish(id, { status: "enriched", enriched });
+            await record.finish(id, { status: enriched === null ? "skipped" : "enriched", enriched });
             return { original: prompt, enriched, configuration: snapshot, recordId: id };
         } catch (error) {
             await record.finish(id, { status: "failed", error: error.message });

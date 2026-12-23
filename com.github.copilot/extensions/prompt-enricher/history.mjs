@@ -122,7 +122,7 @@ export class History {
     }
 
     finish(id, { status, enriched = null, error = null }) {
-        if (!["enriched", "failed", "bypassed", "disabled"].includes(status)) throw new Error("Invalid history outcome.");
+        if (!["enriched", "failed", "bypassed", "disabled", "skipped"].includes(status)) throw new Error("Invalid history outcome.");
         const now = Date.now();
         this.db.prepare(`UPDATE records SET status=?, enriched=?, error=?, finished_at=?,
             duration_ms=?-started_at WHERE id=? AND status='enriching'`).run(status, enriched, error, now, now, id);

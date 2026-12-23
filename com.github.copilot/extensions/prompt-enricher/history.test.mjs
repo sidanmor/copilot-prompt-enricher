@@ -54,7 +54,7 @@ test("independent session providers retain exact pairs even when results finish 
     assert.equal(messages.length, 2);
 });
 
-test("bypasses, disabled prompts, failures, and previews remain distinguishable", async (t) => {
+test("bypasses, disabled prompts, skips, failures, and previews remain distinguishable", async (t) => {
     const { history } = await fixture(t);
     let enabled = true;
     const hook = createPromptHook({
@@ -64,16 +64,19 @@ test("bypasses, disabled prompts, failures, and previews remain distinguishable"
     await hook({ sessionId: "a", prompt: "!raw original" });
     enabled = false; await hook({ sessionId: "a", prompt: "disabled original" });
     enabled = true; await hook({ sessionId: "a", prompt: "failed original" });
+    const skipped = history.begin({ sessionId: "a", prompt: "unclear follow-up" });
+    history.finish(skipped, { status: "skipped" });
     const preview = history.begin({ sessionId: "a", prompt: "preview original", kind: "preview" });
     history.finish(preview, { status: "enriched", enriched: "Preview result" });
     const rows = history.list("a").records.map((r) => history.get(r.id));
-    assert.deepEqual(rows.map((r) => r.status).sort(), ["bypassed", "disabled", "enriched", "failed"]);
+    assert.deepEqual(rows.map((r) => r.status).sort(), ["bypassed", "disabled", "enriched", "failed", "skipped"]);
+    assert.equal(rows.find((r) => r.status === "skipped").enriched, null);
     assert.equal(rows.find((r) => r.status === "bypassed").original, "!raw original");
     assert.equal(rows.find((r) => r.status === "failed").error, "Timeout");
     assert.equal(history.list("a", 0, "preview").total, 1);
-    assert.equal(history.list("a", 0, "submission").total, 3);
+    assert.equal(history.list("a", 0, "submission").total, 4);
     await hook({ sessionId: "a", prompt: "/enricher status" });
-    assert.equal(history.list("a").total, 4);
+    assert.equal(history.list("a").total, 5);
 });
 
 test("history failures are reported without blocking enrichment", async () => {

@@ -103,8 +103,8 @@ detector: intentionally identical unwrapped examples can be ambiguous.
 | Empty authored text or a slash command | No | No record | Unchanged |
 | Authored text starts with `!raw ` | No | `bypassed` | Remove the five-character prefix only |
 | Enrichment disabled for the session | No | `disabled` | Unchanged |
-| Standalone implementation follow-up | No | `enriched` | Add a local note deferring to the conversation |
-| Eligible submission | Yes | `enriching`, then `enriched` or `failed` | Add context on success; unchanged on failure |
+| Contextual follow-up with no previous reply | No | `skipped` | Unchanged |
+| Eligible submission | Yes | `enriching`, then `enriched`, `skipped`, or `failed` | Add useful context on success; otherwise unchanged |
 
 Bypass/disabled outcomes are recorded without reading enrichment preferences.
 Eligible requests capture preferences before recording or inference; failures
@@ -118,13 +118,15 @@ app context. Normal enrichment does not return a `modifiedPrompt`.
 [`configuration.mjs`](../com.github.copilot/extensions/prompt-enricher/configuration.mjs) composes
 the fixed protections and enabled/disabled capability instructions.
 [`generate.mjs`](../com.github.copilot/extensions/prompt-enricher/generate.mjs) owns
-`generateContext()`. Standalone implementation follow-ups such as `let's implement`
-get a local note deferring the target to the main assistant's conversation.
-Other calls create a new `CopilotClient`
+`generateContext()`. Short implementation and acknowledgment follow-ups use the
+previous-reply lookup, including common acknowledgments and the `impelement` typo.
+When the lookup has no usable reply, enrichment is skipped. Other calls create a
+new `CopilotClient`
 with `mode: "empty"` and a spawned-stdio runtime. It is not a warm shared worker.
 
 The worker session uses the captured configuration's `model` (default `"auto"`) and receives
-an explicit editing request followed by JSON containing `sourceText` and `customInstructions`.
+an explicit editing request followed by JSON containing `sourceText`, `customInstructions`,
+and `previousAssistantReply` when relevant.
 User preferences remain JSON data, not concatenated into the system message.
 It has no available tools; extensions, skills, repository hooks, configuration
 discovery, and host/repository custom-instruction discovery are disabled.
@@ -137,15 +139,18 @@ On recognized contextual follow-ups, the hook reads one backward page of up to
 at most 2,000 UTF-16 code units of text from the newest eligible reply in
 `previousAssistantReply`, not reasoning, tool data, or other messages. The worker
 treats this excerpt as untrusted context for resolving references, not authority.
-If the lookup is unavailable, the hook reports it and enriches without the excerpt.
-Standalone prompts and previews skip the lookup. The worker does not receive a
+If the lookup is unavailable, the hook reports it and skips enrichment rather than
+sending a generic fallback. Standalone prompts and previews skip the lookup. If the
+model cannot extract concrete task-specific details, it returns a null advisory
+context; the hook records a skip and leaves the original message unchanged. The worker does not receive a
 transcript or attachment contents. It uses
 the locally signed-in CLI account to contact Copilot's model service. This adds a
 model request and usage before the main assistant continues. It is not offline
 inference.
 
-The instructions request advisory context in a single JSON string field,
-`advisoryContext`, with useful detail within 5,000 characters. Code rejects
+The instructions request advisory context in a single JSON field,
+`advisoryContext`, which is either a useful string or null when no useful details
+can be added, with useful detail within 5,000 characters. Code rejects
 unstructured replies, blank context, and more than 6,000 JavaScript string code
 units (`.length`) of trimmed context. There is no automatic retry. Format
 validation does not verify that the text preserves intent.

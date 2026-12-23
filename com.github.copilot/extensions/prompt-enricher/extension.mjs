@@ -98,7 +98,7 @@ const session = await joinSession({
                 if (prompt === undefined) return { textResultForLlm: JSON.stringify({ enabled, lastResult }), resultType: "success" };
                 try {
                     const result = await preview({ sessionId: session.sessionId, prompt });
-                    return { textResultForLlm: result.enriched, resultType: "success" };
+                    return { textResultForLlm: result.enriched ?? "No useful enrichment was available.", resultType: "success" };
                 } catch (error) {
                     return { textResultForLlm: `Enrichment failed: ${error.message}`, resultType: "failure" };
                 }
