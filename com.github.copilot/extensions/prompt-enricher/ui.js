@@ -1,5 +1,6 @@
 import { lineDiff } from "./diff.mjs";
 import { CAPABILITIES, CUSTOM_INSTRUCTIONS_LIMIT, PREVIEW_PROMPT_LIMIT, defaultConfiguration, validateConfiguration, validatePreviewPrompt } from "./configuration.mjs";
+import { OUTCOME_REASONS } from "./outcomes.mjs";
 
 const $ = (id) => document.getElementById(id);
 const token = new URL(location.href).searchParams.get("token") || sessionStorage.getItem("enricher-token");
@@ -78,6 +79,9 @@ function renderDetail() {
     $("status").dataset.status = record.status;
     $("record-meta").textContent = `${date(record.startedAt)} / ${record.kind}${record.durationMs === null ? "" : ` / ${(record.durationMs / 1000).toFixed(1)}s`}`;
     $("record-meta").title = `Instruction version: ${record.instructionVersion}`;
+    const reason = reasonText(record.reason);
+    $("record-reason").hidden = record.status === "enriching";
+    $("record-reason").textContent = reason || "Reason not recorded.";
     $("original").textContent = record.original;
     const snapshot = record.configuration;
     $("record-settings-summary").textContent = snapshot
@@ -93,7 +97,7 @@ function renderDetail() {
         enriching: "Enrichment in progress...",
         bypassed: "Bypassed with !raw. No enriched context was generated.",
         disabled: "Enrichment was disabled. The original prompt was used.",
-        skipped: "No useful task-specific context was available. The original prompt was used.",
+        skipped: "No enrichment was added. The original prompt was used.",
         failed: `Enrichment failed. The original prompt was used.\n${record.error || ""}`,
     };
     $("enriched").textContent = record.enriched ?? absent[record.status] ?? "No enrichment available.";
@@ -112,6 +116,9 @@ function renderDetail() {
         }
     }
 }
+function reasonText(reason) {
+    return Object.hasOwn(OUTCOME_REASONS, reason) ? OUTCOME_REASONS[reason] : "";
+}
 function renderRecords(list) {
     currentList = list;
     $("record-count").textContent = list.total;
@@ -119,7 +126,7 @@ function renderRecords(list) {
     if (signature !== recordSignature) {
         recordSignature = signature;
         $("record-list").replaceChildren(...list.records.map((r) => button(
-            r.preview || "(empty prompt)", `${r.status} / ${r.kind} / ${date(r.startedAt)}`, r.id === selectedRecord,
+            r.preview || "(empty prompt)", [r.status, reasonText(r.reason), r.kind, date(r.startedAt)].filter(Boolean).join(" / "), r.id === selectedRecord,
             () => {
                 selectedRecord = r.id; record = null;
                 renderDetail(); renderRecords(list); refresh();
@@ -317,7 +324,7 @@ $("preview-settings").addEventListener("click", async () => {
         const config = validateConfiguration(readDraft()), prompt = validatePreviewPrompt($("sample-prompt").value);
         const result = await api("api/preview", { prompt, config }, undefined, 45000);
         $("sample-original").textContent = result.original;
-        $("sample-enriched").textContent = result.enriched;
+        $("sample-enriched").textContent = result.enriched ?? (reasonText(result.reason) || "No enrichment was added.");
         $("settings-preview").hidden = false;
         $("preview-state").textContent = JSON.stringify(readDraft()) === JSON.stringify(config) && $("sample-prompt").value === prompt
             ? "Preview complete. Settings were not saved; the sample was not submitted as a task."

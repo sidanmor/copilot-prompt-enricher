@@ -14,7 +14,7 @@ test("adds advisory context without rewriting the original prompt", async () => 
         isEnabled: () => true,
         generate: async (prompt) => {
             assert.equal(prompt, "Explain this; do not edit files.");
-            return "Explain only. No file edits.";
+            return { status: "enriched", enriched: "Explain only. No file edits.", reason: "clarified-request" };
         },
         notify: async (message) => messages.push(message),
     });
@@ -52,7 +52,7 @@ test("leading brackets bypass the hook, but brackets inside a request do not", a
     const hook = createPromptHook({
         isEnabled: () => true,
         record: { begin: async ({ prompt }) => prompts.push(prompt), finish: async () => {} },
-        generate: async () => "Explain the marker.",
+        generate: async () => ({ status: "enriched", enriched: "Explain the marker.", reason: "clarified-request" }),
         notify: async () => {},
     });
     for (const prompt of ["[Session Factory run] Continue", " \n<automation>Continue</automation>"]) {
@@ -79,7 +79,10 @@ test("only authored text reaches enrichment and history; submitted app context r
     const records = [];
     const hook = createPromptHook({
         isEnabled: () => true,
-        generate: async (prompt) => { assert.equal(prompt, original); return "Clearer explanation"; },
+        generate: async (prompt) => {
+            assert.equal(prompt, original);
+            return { status: "enriched", enriched: "Clearer explanation", reason: "clarified-request" };
+        },
         notify: async () => {},
         record: {
             begin: async (input) => { records.push(input); return "record"; },

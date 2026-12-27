@@ -8,6 +8,7 @@ import { createRecorder } from "./recorder.mjs";
 import { localSessions } from "./catalog.mjs";
 import { startHistoryServer } from "./server.mjs";
 import { createPreview } from "./preview.mjs";
+import { OUTCOME_REASONS } from "./outcomes.mjs";
 
 let enabled = true;
 let lastResult = "No prompts processed yet.";
@@ -98,7 +99,7 @@ const session = await joinSession({
                 if (prompt === undefined) return { textResultForLlm: JSON.stringify({ enabled, lastResult }), resultType: "success" };
                 try {
                     const result = await preview({ sessionId: session.sessionId, prompt });
-                    return { textResultForLlm: result.enriched ?? "No useful enrichment was available.", resultType: "success" };
+                    return { textResultForLlm: result.enriched ?? OUTCOME_REASONS[result.reason], resultType: "success" };
                 } catch (error) {
                     return { textResultForLlm: `Enrichment failed: ${error.message}`, resultType: "failure" };
                 }

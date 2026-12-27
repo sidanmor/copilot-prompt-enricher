@@ -142,7 +142,9 @@ and hooks. The plugin reuses existing local history without uploading it.
 
 Blank messages, slash commands, and runtime-only notifications make no model call.
 Automatic enrichment also passes through prompts whose first non-whitespace character
-is `[` or `<`, such as `[Session Factory run]`. Enrichment resets to **on**
+is `[` or `<`, such as `[Session Factory run]`. Recognized HydraFusion critique
+handoffs and already-clear commands such as `push to main` are recorded as
+skipped without a model call. Enrichment resets to **on**
 when the extension reloads; disable the plugin to turn it off across sessions.
 
 History opens by default. Use **Settings** in the top bar to customize enrichment,
@@ -160,7 +162,8 @@ In **History**:
 - **Previous** / **Next** select adjacent prompts across 25-item list boundaries.
   The counter shows prompt position / filtered total, not page number.
 - Each record shows original and improved text, status, duration, copy buttons,
-  a line diff, and **Settings used**.
+  a line diff, and **Settings used**. New records also show a reason such as
+  **Already clear**, **Resolved a reference**, or **Invalid model output**.
 
 Recording continues with the canvas closed. History is not an approval step:
 preview a sample separately if you want to inspect enrichment before using it.
@@ -216,7 +219,8 @@ switched to Auto. Model availability, cost, and latency vary by account and poli
 
 Additional instructions start empty. Unchecking a capability stops proactive
 additions, not requirements in your original prompt. With all capabilities off,
-the editor still makes a minimal clarification. Use `/enricher off` to bypass it.
+the editor only makes a minimal clarification when it materially helps.
+Use `/enricher off` to bypass it.
 
 ### Prompt patterns
 
@@ -283,10 +287,10 @@ recording; it is replayed with shortened waiting time. Actual wording and latenc
 
 ## What the AI does
 
-The editor chooses which enabled improvements help and adds advisory context
-without answering the request, interviewing you, or inventing requirements.
-Optional ideas stay optional; plans stay plans. Quoted prompts are text to edit,
-not tasks to execute.
+The editor adds advisory context only when it can materially clarify a request,
+without answering it or inventing requirements. Unsolicited suggestions are
+labeled optional and filtered by the enabled capabilities. Plans stay plans.
+Quoted prompts are text to edit, not tasks to execute.
 
 It receives your prompt and editing preferences. On recognized short follow-ups
 such as “ok, let's implement it” or “use option two,” it can also receive up to
@@ -294,8 +298,10 @@ such as “ok, let's implement it” or “use option two,” it can also receiv
 not receive the full conversation, files, or attachments. Previews and standalone
 prompts do not include prior replies. The enricher adds only task-specific details
 supported by that reply; if context is missing or adds no value, it skips the
-model call or returns no enrichment. Enrichment cannot override your request or
-safety rules.
+model call or returns no enrichment. For a bare confirmation such as “yes,”
+enrichment quotes a short, unambiguous preceding reply locally, preserving any
+warning without asserting authorization. Otherwise it skips the confirmation.
+Enrichment cannot override your request or safety rules.
 
 **Cost and latency:** model-generated enrichments and previews make an extra call
 to the chosen model (Auto by default),

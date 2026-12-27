@@ -9,14 +9,16 @@ async function setupUI(t, view = {}) {
     function element() {
         const listeners = new Map(), attributes = new Map();
         return {
-            value: "", textContent: "", hidden: true, checked: false,
+            value: "", textContent: "", hidden: true, checked: false, dataset: {}, children: [],
             style: { setProperty(name, value) { styles.set(name, value); } },
             classList: { add(name) { classes.add(name); }, remove(name) { classes.delete(name); } },
             addEventListener(name, handler) { listeners.set(name, handler); },
             dispatch(name, event) { return listeners.get(name)?.(event); },
             setAttribute(name, value) { attributes.set(name, value); },
             getAttribute(name) { return attributes.get(name); },
-            append() {}, replaceChildren() {}, focus() {},
+            append(...children) { this.children.push(...children); },
+            replaceChildren(...children) { this.children = children; },
+            focus() {},
             setPointerCapture() {},
             getBoundingClientRect() { return { width: 224 }; },
         };
@@ -108,6 +110,27 @@ test("history renders when settings cannot load and Settings explains why editin
     await get("settings-toggle").dispatch("click");
     assert.equal(get("settings-fields").disabled, true);
     assert.equal(get("settings-state").textContent, "Settings unavailable: Invalid saved settings.");
+});
+
+test("History explains a skip in the list and detail and does not guess a legacy reason", async (t) => {
+    const record = {
+        id: "latest", status: "skipped", reason: "already-clear", original: "push to main",
+        enriched: null, durationMs: 2, startedAt: Date.now(), kind: "submission",
+    };
+    const view = {
+        record, list: {
+            records: [{ ...record, preview: record.original }], total: 1, page: 0, pageSize: 25,
+        },
+    };
+    const { get } = await setupUI(t, view);
+    assert.equal(get("record-reason").hidden, false);
+    assert.match(get("record-reason").textContent, /Already clear; no model call/);
+    assert.match(get("record-list").children[0].children[1].textContent, /Already clear; no model call/);
+    assert.match(get("enriched").textContent, /original prompt was used/);
+    view.record = { ...record, reason: null };
+    await get("refresh").dispatch("click");
+    await setImmediate();
+    assert.equal(get("record-reason").textContent, "Reason not recorded.");
 });
 
 test("model availability notice follows draft selection without refreshing models", async (t) => {

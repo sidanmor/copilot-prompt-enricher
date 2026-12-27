@@ -11,6 +11,7 @@ export async function startHistoryServer({ history, currentSessionId, catalog, p
         ["ui.css", "ui.css", "text/css; charset=utf-8"],
         ["diff.mjs", "diff.mjs", "text/javascript; charset=utf-8"],
         ["configuration.mjs", "configuration.mjs", "text/javascript; charset=utf-8"],
+        ["outcomes.mjs", "outcomes.mjs", "text/javascript; charset=utf-8"],
     ].map(async ([route, file, type]) => [route, { type, body: await readFile(new URL(file, import.meta.url)) }])));
     let cachedCatalog = [];
     let catalogTime = 0;

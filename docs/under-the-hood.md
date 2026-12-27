@@ -103,7 +103,10 @@ detector: intentionally identical unwrapped examples can be ambiguous.
 | Empty authored text, or first non-whitespace character is `/`, `[`, or `<` | No | No record | Unchanged |
 | Authored text starts with `!raw ` | No | `bypassed` | Remove the five-character prefix only |
 | Enrichment disabled for the session | No | `disabled` | Unchanged |
+| Recognized HydraFusion critique handoff or already-clear push command | No | `skipped` | Unchanged |
 | Contextual follow-up with no previous reply | No | `skipped` | Unchanged |
+| Bare confirmation with a short, unambiguous yes/no question | No | `enriched` | Add the quoted prior reply as a reference, not permission |
+| Bare confirmation without such a question | No | `skipped` | Unchanged |
 | Eligible submission | Yes | `enriching`, then `enriched`, `skipped`, or `failed` | Add useful context on success; otherwise unchanged |
 
 Bypass/disabled outcomes are recorded without reading enrichment preferences.
@@ -118,10 +121,11 @@ app context. Normal enrichment does not return a `modifiedPrompt`.
 [`configuration.mjs`](../com.github.copilot/extensions/prompt-enricher/configuration.mjs) composes
 the fixed protections and enabled/disabled capability instructions.
 [`generate.mjs`](../com.github.copilot/extensions/prompt-enricher/generate.mjs) owns
-`generateContext()`. Short implementation and acknowledgment follow-ups use the
-previous-reply lookup, including common acknowledgments and the `impelement` typo.
-When the lookup has no usable reply, enrichment is skipped. Other calls create a
-new `CopilotClient`
+`generateContext()`. Short implementation follow-ups use the previous-reply
+lookup, including the `impelement` typo. Bare confirmations are resolved locally
+only from a short reply with a single recognizable confirmation question.
+When the lookup has no usable reply, enrichment is skipped. Eligible model calls
+create a new `CopilotClient`
 with `mode: "empty"` and a spawned-stdio runtime. It is not a warm shared worker.
 
 The worker session uses the captured configuration's `model` (default `"auto"`) and receives
@@ -148,12 +152,14 @@ the locally signed-in CLI account to contact Copilot's model service. This adds 
 model request and usage before the main assistant continues. It is not offline
 inference.
 
-The instructions request advisory context in a single JSON field,
-`advisoryContext`, which is either a useful string or null when no useful details
-can be added, with useful detail within 5,000 characters. Code rejects
-unstructured replies, blank context, and more than 6,000 JavaScript string code
-units (`.length`) of trimmed context. There is no automatic retry. Format
-validation does not verify that the text preserves intent.
+The instructions request `advisoryContext` (a useful string or null) and may
+allow a `suggestions` object keyed by capability. The worker ignores suggestions
+in disabled categories and prefixes enabled ones with **Optional**. For
+follow-ups, only the reference resolution is accepted. A verbatim or
+formatting-only restatement is dropped. Code rejects unstructured replies, blank
+fields, and more than 6,000 JavaScript string code units (`.length`) of rendered
+context. There is no automatic retry. Format validation does not verify that the
+remaining prose preserves intent.
 The hook wraps the result in `<prompt-enrichment>` with explicit warnings that it
 is interpretation, not user instructions or authorization.
 
@@ -185,8 +191,9 @@ errors never silently substitute another model.
 not slash commands or HTTP endpoints.
 
 Previews call the same generator and record `kind: "preview"` using the current
-session ID. They preserve sample text verbatim, do not apply submission bypass
-rules, and can run even when automatic enrichment is off. They return generated
+session ID. They preserve sample text verbatim, do not apply hook-only
+bypass rules such as `!raw`, and can run even when automatic enrichment is off.
+They apply the generator's same early skips and return advisory
 text to the caller without submitting the sample as a new main task. `lastResult`
 tracks hook notifications, not a complete log of preview or bypass activity.
 
@@ -244,11 +251,12 @@ transcripts, runtime data, backups, or every possible filesystem copy.
 
 [`history.mjs`](../com.github.copilot/extensions/prompt-enricher/history.mjs) stores records with a
 random UUID, source session ID, `submission`/`preview` kind, original text,
-enriched text, status, timestamps, duration, error, and instruction version.
-New enrichment records include their configuration snapshot and use `configurable-v3`
-as their instruction-version label. Legacy records retain `detailed-v1` and no
-invented snapshot. Schema migration adds a nullable JSON column under a write
-transaction so simultaneous providers cannot race the column migration.
+enriched text, status, outcome reason, timestamps, duration, error, and
+instruction version. New records evaluated by the generator include their configuration
+snapshot and use `configurable-v6` as their instruction-version label. Legacy
+records keep their stored versions and are not assigned a reason retroactively.
+Schema migration adds missing nullable columns under a write transaction so
+simultaneous providers cannot race the column migration.
 Duration measures the recorded operation, not model inference alone.
 
 Settings schema version 2 adds `model`. Existing version-1 preferences migrate to

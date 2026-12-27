@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { extractUserText } from "./user-text.mjs";
 import { CAPABILITIES, ConfigurationError, defaultConfiguration, INSTRUCTION_VERSION, validateConfiguration } from "./configuration.mjs";
+import { OUTCOME_REASONS } from "./outcomes.mjs";
 
 function readSavedConfiguration(json) {
     let saved;
@@ -40,7 +41,7 @@ export class History {
                 id TEXT PRIMARY KEY, session_id TEXT NOT NULL, kind TEXT NOT NULL,
                 original TEXT NOT NULL, enriched TEXT, status TEXT NOT NULL,
                 started_at INTEGER NOT NULL, finished_at INTEGER, duration_ms INTEGER,
-                error TEXT, instruction_version TEXT NOT NULL
+                error TEXT, instruction_version TEXT NOT NULL, reason TEXT
             );
             CREATE INDEX IF NOT EXISTS records_session_time ON records(session_id, started_at DESC);
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
@@ -51,8 +52,12 @@ export class History {
         `);
         this.db.exec("BEGIN IMMEDIATE");
         try {
-            if (!this.db.prepare("PRAGMA table_info(records)").all().some((column) => column.name === "configuration_json")) {
+            const columns = this.db.prepare("PRAGMA table_info(records)").all();
+            if (!columns.some((column) => column.name === "configuration_json")) {
                 this.db.exec("ALTER TABLE records ADD COLUMN configuration_json TEXT");
+            }
+            if (!columns.some((column) => column.name === "reason")) {
+                this.db.exec("ALTER TABLE records ADD COLUMN reason TEXT");
             }
             this.db.prepare("INSERT OR IGNORE INTO enrichment_configuration VALUES (1, 0, ?)").run(JSON.stringify(defaultConfiguration()));
             const saved = this.db.prepare("SELECT config_json FROM enrichment_configuration WHERE id=1").get();
@@ -98,7 +103,7 @@ export class History {
         if (!force && this.lastMaintenanceAt !== undefined && now - this.lastMaintenanceAt < 60000) return;
         const days = this.retention();
         if (days) this.db.prepare("DELETE FROM records WHERE started_at < ?").run(now - days * 86400000);
-        this.db.prepare(`UPDATE records SET status='failed', error='Enrichment was interrupted or its provider stopped.',
+        this.db.prepare(`UPDATE records SET status='failed', reason='interrupted', error='Enrichment was interrupted or its provider stopped.',
             finished_at=? WHERE status='enriching' AND started_at < ?`).run(now, now - 120000);
         this.lastMaintenanceAt = now;
     }
@@ -121,11 +126,12 @@ export class History {
         return id;
     }
 
-    finish(id, { status, enriched = null, error = null }) {
+    finish(id, { status, enriched = null, error = null, reason = null }) {
         if (!["enriched", "failed", "bypassed", "disabled", "skipped"].includes(status)) throw new Error("Invalid history outcome.");
+        if (reason !== null && !Object.hasOwn(OUTCOME_REASONS, reason)) throw new Error("Invalid history outcome reason.");
         const now = Date.now();
-        this.db.prepare(`UPDATE records SET status=?, enriched=?, error=?, finished_at=?,
-            duration_ms=?-started_at WHERE id=? AND status='enriching'`).run(status, enriched, error, now, now, id);
+        this.db.prepare(`UPDATE records SET status=?, enriched=?, error=?, reason=?, finished_at=?,
+            duration_ms=?-started_at WHERE id=? AND status='enriching'`).run(status, enriched, error, reason, now, now, id);
     }
 
     sessions() {
@@ -142,7 +148,7 @@ export class History {
         const filter = kind === "all" ? "" : " AND kind=?";
         const args = kind === "all" ? [sessionId] : [sessionId, kind];
         const total = this.db.prepare(`SELECT COUNT(*) AS count FROM records WHERE session_id=?${filter}`).get(...args).count;
-        const records = this.db.prepare(`SELECT id, kind, status, started_at AS startedAt,
+        const records = this.db.prepare(`SELECT id, kind, status, reason, started_at AS startedAt,
             duration_ms AS durationMs, substr(original, 1, 110) AS preview
             FROM records WHERE session_id=?${filter} ORDER BY started_at DESC, id DESC LIMIT 25 OFFSET ?`)
             .all(...args, page * 25);
@@ -158,7 +164,7 @@ export class History {
     }
 
     get(id) {
-        const record = this.db.prepare(`SELECT id, session_id AS sessionId, kind, original, enriched, status,
+        const record = this.db.prepare(`SELECT id, session_id AS sessionId, kind, original, enriched, status, reason,
             started_at AS startedAt, finished_at AS finishedAt, duration_ms AS durationMs,
             error, instruction_version AS instructionVersion, configuration_json AS configurationJson FROM records WHERE id=?`).get(id);
         if (!record) return null;

@@ -75,6 +75,7 @@ main { min-width: 0; }
 .empty p { margin-top: 8px; }
 .detail-heading { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 20px; color: var(--muted); }
 #record-meta { overflow-wrap: anywhere; }
+.record-reason { margin: -10px 0 16px; color: var(--muted); overflow-wrap: anywhere; }
 .detail-heading label { margin-left: auto; }
 .badge { font-weight: 600; border: 1px solid var(--border); border-radius: 20px; padding: 4px 9px; text-transform: capitalize; }
 .badge[data-status=enriched] { color: var(--success); border-color: color-mix(in srgb, var(--success) 22%, var(--border)); background: color-mix(in srgb, var(--success) 6%, var(--surface)); }

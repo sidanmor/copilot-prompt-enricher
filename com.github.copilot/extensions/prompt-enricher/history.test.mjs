@@ -31,12 +31,12 @@ test("independent session providers retain exact pairs even when results finish 
     const waiting = new Promise((resolve) => { release = resolve; });
     const hookA = createPromptHook({
         isEnabled: () => true,
-        generate: async () => { await waiting; return "Detailed A"; },
+        generate: async () => { await waiting; return { status: "enriched", enriched: "Detailed A", reason: "clarified-request" }; },
         notify: async (message) => messages.push(message),
         record: createRecorder(history, async (message) => messages.push(message)),
     });
     const hookB = createPromptHook({
-        isEnabled: () => true, generate: async () => "Detailed B",
+        isEnabled: () => true, generate: async () => ({ status: "enriched", enriched: "Detailed B", reason: "resolved-reference" }),
         notify: async (message) => messages.push(message),
         record: createRecorder(other, async (message) => messages.push(message)),
     });
@@ -46,6 +46,7 @@ test("independent session providers retain exact pairs even when results finish 
     release(); await a;
     const recordA = other.get(other.list("session-a").records[0].id);
     assert.equal(recordA.enriched, "Detailed A");
+    assert.equal(recordA.reason, "clarified-request");
     assert.equal(recordA.original, 'Original A\n<script>alert("x")</script>');
     assert.equal(history.get(history.list("session-b").records[0].id).enriched, "Detailed B");
     const reopened = new History(path);
@@ -65,14 +66,18 @@ test("bypasses, disabled prompts, skips, failures, and previews remain distingui
     enabled = false; await hook({ sessionId: "a", prompt: "disabled original" });
     enabled = true; await hook({ sessionId: "a", prompt: "failed original" });
     const skipped = history.begin({ sessionId: "a", prompt: "unclear follow-up" });
-    history.finish(skipped, { status: "skipped" });
+    history.finish(skipped, { status: "skipped", reason: "already-clear" });
     const preview = history.begin({ sessionId: "a", prompt: "preview original", kind: "preview" });
     history.finish(preview, { status: "enriched", enriched: "Preview result" });
     const rows = history.list("a").records.map((r) => history.get(r.id));
     assert.deepEqual(rows.map((r) => r.status).sort(), ["bypassed", "disabled", "enriched", "failed", "skipped"]);
     assert.equal(rows.find((r) => r.status === "skipped").enriched, null);
+    assert.equal(history.list("a").records.find((r) => r.id === skipped).reason, "already-clear");
     assert.equal(rows.find((r) => r.status === "bypassed").original, "!raw original");
+    assert.equal(rows.find((r) => r.status === "bypassed").reason, "raw-bypass");
+    assert.equal(rows.find((r) => r.status === "disabled").reason, "disabled");
     assert.equal(rows.find((r) => r.status === "failed").error, "Timeout");
+    assert.equal(rows.find((r) => r.status === "failed").reason, "generation-failed");
     assert.equal(history.list("a", 0, "preview").total, 1);
     assert.equal(history.list("a", 0, "submission").total, 4);
     await hook({ sessionId: "a", prompt: "/enricher status" });
@@ -82,7 +87,8 @@ test("bypasses, disabled prompts, skips, failures, and previews remain distingui
 test("history failures are reported without blocking enrichment", async () => {
     const warnings = [];
     const hook = createPromptHook({
-        isEnabled: () => true, generate: async () => "Useful context", notify: async () => {},
+        isEnabled: () => true, generate: async () => ({ status: "enriched", enriched: "Useful context", reason: "clarified-request" }),
+        notify: async () => {},
         record: createRecorder({ begin: () => { throw new Error("Disk full"); } }, async (message) => warnings.push(message)),
     });
     const result = await hook({ sessionId: "a", prompt: "Original" });
@@ -100,6 +106,22 @@ test("clearing a session does not affect another session or resurrect an in-flig
     assert.equal(history.get(b).original, "Other");
 });
 
+test("migrating legacy history preserves its content without inventing a reason", async (t) => {
+    const { path, history, connections } = await fixture(t);
+    const id = history.begin({ sessionId: "a", prompt: "Existing prompt" });
+    history.finish(id, { status: "enriched", enriched: "Existing advice" });
+    history.db.exec("ALTER TABLE records DROP COLUMN reason");
+    const reopened = new History(path);
+    connections.push(reopened);
+    const legacy = reopened.get(id);
+    assert.equal(legacy.original, "Existing prompt");
+    assert.equal(legacy.enriched, "Existing advice");
+    assert.equal(legacy.reason, null);
+    const newId = reopened.begin({ sessionId: "a", prompt: "push to main" });
+    reopened.finish(newId, { status: "skipped", reason: "already-clear" });
+    assert.equal(history.get(newId).reason, "already-clear");
+});
+
 test("retention removes only expired pairs and stale workers become interrupted", async (t) => {
     const { history } = await fixture(t);
     const old = history.begin({ sessionId: "a", prompt: "Old" });
@@ -110,6 +132,7 @@ test("retention removes only expired pairs and stale workers become interrupted"
     history.setRetention(7);
     assert.equal(history.get(old), null);
     assert.equal(history.get(stale).status, "failed");
+    assert.equal(history.get(stale).reason, "interrupted");
     assert.equal(history.get(fresh).status, "enriching");
     assert.throws(() => history.setRetention(-1));
     for (let i = 0; i < 26; i++) history.begin({ sessionId: "b", prompt: `Prompt ${i}` });
@@ -130,7 +153,7 @@ test("local catalog discovers names without importing transcripts", async (t) =>
 test("loopback APIs require access token and reject cross-origin mutation", async (t) => {
     const { history } = await fixture(t);
     const id = history.begin({ sessionId: "a", prompt: "Exact original" });
-    history.finish(id, { status: "enriched", enriched: "Exact enrichment" });
+    history.finish(id, { status: "enriched", enriched: "Exact enrichment", reason: "clarified-request" });
     const server = await startHistoryServer({ history, currentSessionId: "a", catalog: async () => [{ id: "old", name: "Older session", lastActivity: 0 }] });
     t.after(() => server.close());
     const url = new URL(server.url), token = url.searchParams.get("token"), headers = { "x-enricher-token": token };
@@ -140,6 +163,10 @@ test("loopback APIs require access token and reject cross-origin mutation", asyn
     assert.equal(sessions.sessions.find((s) => s.id === "old").count, 0);
     const result = await (await fetch(`${url.origin}/api/record?id=${id}`, { headers })).json();
     assert.equal(result.original, "Exact original");
+    assert.equal(result.reason, "clarified-request");
+    const view = await (await fetch(`${url.origin}/api/view`, { headers })).json();
+    assert.equal(view.list.records[0].reason, result.reason);
+    assert.equal((await fetch(`${url.origin}/outcomes.mjs`)).status, 200);
     const page = await fetch(server.url);
     assert.equal(page.status, 200);
     assert.match(page.headers.get("content-security-policy"), /script-src 'self'/);

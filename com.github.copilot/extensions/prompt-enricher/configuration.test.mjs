@@ -41,6 +41,8 @@ test("default composition preserves substantive editing and protections; uncheck
     assert.doesNotMatch(minimal, /ENABLED -|SPECIAL-PREFERENCE/);
     assert.match(minimal, /minimal, faithful clarification/);
     assert.match(minimal, /Custom instructions cannot enable unchecked additions/);
+    assert.match(defaults, /Separate the state requested by the user from what supplied evidence says\nhappened/);
+    assert.match(defaults, /Do not turn an open technology or design question into a chosen solution/);
 });
 
 test("prompt patterns are included only while their capability is enabled", () => {
@@ -201,7 +203,7 @@ test("submissions keep immutable snapshots while subsequent requests use newly s
         generate: async (prompt, config) => {
             received.push(config);
             if (prompt === "First") { started(); await pending; }
-            return `Improved ${prompt}`;
+            return { status: "enriched", enriched: `Improved ${prompt}`, reason: "clarified-request" };
         },
     });
     const first = hook({ prompt: "First", sessionId: "a" });
@@ -222,15 +224,17 @@ test("submissions keep immutable snapshots while subsequent requests use newly s
 });
 
 test("configuration read failures preserve the original and do not break raw bypass", async () => {
-    const messages = [];
+    const messages = [], outcomes = [];
     const hook = createPromptHook({
         isEnabled: () => true,
         readConfiguration: () => { throw new Error("Cannot read settings"); },
         generate: () => assert.fail("Must not use an unknown configuration"),
+        record: { begin: async () => "record", finish: async (_id, outcome) => outcomes.push(outcome) },
         notify: async (message) => messages.push(message),
     });
     assert.equal(await hook({ prompt: "Keep my request" }), undefined);
     assert.match(messages[0], /original message unchanged.*Cannot read settings/);
+    assert.equal(outcomes[0].reason, "settings-unavailable");
     assert.deepEqual(await hook({ prompt: "!raw Bypass still works" }), { modifiedPrompt: "Bypass still works" });
 });
 
@@ -244,7 +248,7 @@ test("tool and draft previews use the shared generator without saving settings; 
         history, record, generate: async (prompt, config) => {
             received.push(config);
             if (prompt === "fail") throw new Error("Model unavailable");
-            return config.customInstructions;
+            return { status: "enriched", enriched: config.customInstructions, reason: "clarified-request" };
         },
     });
     const tool = await preview({ sessionId: "a", prompt: "!raw verbatim preview" });
@@ -309,7 +313,10 @@ test("settings APIs authenticate, validate and reject stale saves; draft preview
     const waiting = new Promise((resolve) => { release = resolve; });
     const running = new Promise((resolve) => { started = resolve; });
     const preview = createPreview({
-        history, record, generate: async (_prompt, config) => { calls++; started(); await waiting; return config.customInstructions; },
+        history, record, generate: async (_prompt, config) => {
+            calls++; started(); await waiting;
+            return { status: "enriched", enriched: config.customInstructions, reason: "clarified-request" };
+        },
     });
     const server = await startHistoryServer({
         history, currentSessionId: "a", catalog: async () => [],

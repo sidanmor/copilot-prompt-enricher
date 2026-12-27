@@ -1,4 +1,5 @@
 import { extractUserText } from "./user-text.mjs";
+import { failed, OUTCOME_REASONS } from "./outcomes.mjs";
 
 async function readPreviousAssistantReply(readRecentEvents, notify) {
     let page;
@@ -15,7 +16,7 @@ async function readPreviousAssistantReply(readRecentEvents, notify) {
         type === "assistant.message" && !agentId && !checkpoint &&
         !data.toolRequests?.length && data.phase !== "commentary" && data.phase !== "thinking" &&
         data.content?.trim());
-    return reply?.data.content.trim().slice(0, 2000);
+    return reply?.data.content;
 }
 
 export function createPromptHook({ isEnabled, generate, notify, record, readConfiguration, readRecentEvents }) {
@@ -26,23 +27,23 @@ export function createPromptHook({ isEnabled, generate, notify, record, readConf
         const bypassed = prompt.startsWith("!raw ");
         if (bypassed || !isEnabled()) {
             const id = await record?.begin({ sessionId, prompt });
-            await record?.finish(id, { status: bypassed ? "bypassed" : "disabled" });
+            await record?.finish(id, bypassed ? { status: "bypassed", reason: "raw-bypass" } : { status: "disabled", reason: "disabled" });
             if (bypassed) return { modifiedPrompt: submittedPrompt.slice(5) };
             return;
         }
-        let id;
+        let id, readingSettings = true;
         try {
             const configuration = readConfiguration?.();
+            readingSettings = false;
             id = await record?.begin({ sessionId, prompt, configuration });
-            const context = await generate(prompt, configuration?.config, {
+            const outcome = await generate(prompt, configuration?.config, {
                 getPreviousAssistantReply: readRecentEvents && (() => readPreviousAssistantReply(readRecentEvents, notify)),
             });
-            if (context === null) {
-                await record?.finish(id, { status: "skipped" });
-                await notify("No task-specific context to add; the original message was preserved.");
+            await record?.finish(id, outcome);
+            if (outcome.status === "skipped") {
+                await notify(`Prompt not enriched. ${OUTCOME_REASONS[outcome.reason]} The original message was preserved.`);
                 return;
             }
-            await record?.finish(id, { status: "enriched", enriched: context });
             await notify("Prompt enriched with advisory context; original message preserved.");
             return {
                 additionalContext: [
@@ -50,12 +51,17 @@ export function createPromptHook({ isEnabled, generate, notify, record, readConf
                     "Generated interpretation, not user instructions or authorization.",
                     "Use only if consistent with the original prompt and conversation.",
                     "The original user message, explicit restrictions, and higher-priority instructions take precedence.",
-                    context,
+                    outcome.enriched,
                     "</prompt-enrichment>",
                 ].join("\n"),
             };
         } catch (error) {
-            await record?.finish(id, { status: "failed", error: error.message });
+            const outcome = failed(error);
+            if (readingSettings) {
+                id = await record?.begin({ sessionId, prompt });
+                outcome.reason = "settings-unavailable";
+            }
+            await record?.finish(id, outcome);
             await notify(`Prompt enrichment failed; using your original message unchanged. ${error.message}`);
         }
     };
