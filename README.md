@@ -24,6 +24,32 @@ replacement instructions or permission to do extra work.
 [Install](#install) | [Controls](#controls) |
 [Settings](#customize-enrichment) | [Troubleshooting](#troubleshooting)
 
+## Install
+
+Run these two commands in a terminal to add the marketplace and install Prompt Enricher:
+
+```sh
+copilot plugin marketplace add sidanmor/copilot-prompt-enricher
+copilot plugin install prompt-enricher@sidanmor-prompt-enricher
+```
+
+Restart or reload existing local Copilot sessions. Submit a prompt, then run
+`/enricher ui` to see the result.
+
+You can also add the marketplace and enable **prompt-enricher** through the app's
+**Customize** controls, if your version provides them.
+
+Direct installation still works in current CLI versions but is deprecated
+upstream:
+
+```sh
+copilot plugin install sidanmor/copilot-prompt-enricher
+```
+
+**Migrating from the standalone extension:** disable or move your old
+`$COPILOT_HOME/extensions/prompt-enricher` copy first to avoid duplicate controls
+and hooks. The plugin reuses existing local history without uploading it.
+
 ## Watch the one-minute demo
 
 Install the plugin, open the canvas, and compare two examples: explaining code
@@ -102,32 +128,6 @@ message alongside the enrichment; a request to plan does not authorize edits.
 Supported in **enabled local sessions only**, not remote/cloud sessions, VS Code
 Copilot Chat, or other plugin clients. Installation does not grant account access
 or bypass organization policy.
-
-## Install
-
-1. Add the marketplace and install the plugin:
-
-   ```sh
-   copilot plugin marketplace add sidanmor/copilot-prompt-enricher
-   copilot plugin install prompt-enricher@sidanmor-prompt-enricher
-   ```
-
-2. Restart or reload existing local sessions.
-3. Submit a prompt, then run `/enricher ui` to see the result.
-
-You can also add the marketplace and enable **prompt-enricher** through the app's
-**Customize** controls, if your version provides them.
-
-Direct installation still works in current CLI versions but is deprecated
-upstream:
-
-```sh
-copilot plugin install sidanmor/copilot-prompt-enricher
-```
-
-**Migrating from the standalone extension:** disable or move your old
-`$COPILOT_HOME/extensions/prompt-enricher` copy first to avoid duplicate controls
-and hooks. The plugin reuses existing local history without uploading it.
 
 ## Controls
 
